@@ -1,0 +1,65 @@
+# Bargain Hunter
+
+Auction house bargains for **WoW Forever, US, PvP ruleset**. Every hour it reads every listing on the
+PvP auction houses through Blizzard's Game Data API and sorts out:
+
+- **Under vendor**: buyouts (and bids ending soon) below what a vendor pays. Guaranteed profit.
+- **Under market**: listings at least 30% below the going rate. The reference is the lowest of the same
+  house without that listing, the median of the other areas, and the house's own 7-day history,
+  so profit (after the 5% or 15% AH cut) is on the cautious side.
+- **Ending bids**: auctions with under 2h left where the next bid is well under market.
+- **House gaps**: the same item cheaper on one house in your area than another (Alliance, Horde,
+  Blackwater). Sell price undercuts the cheapest listing there and quantity is capped at what that
+  house already lists.
+- **Price movers**: items far off their own 7-day typical price (fills in after about 12 hours of history).
+- **Item lookup** with every listing and a price-history chart, and a **watchlist** with target prices
+  (saved in your browser).
+
+## How the API is shaped for WoW Forever
+
+WoW Forever has no realms. The API exposes `ruleset/{id}/auctions` in the `dynamic-forever-us`
+namespace instead of connected realms. The PvP ruleset (id 1) lists 15 auction houses, which come in
+5 sets of Alliance, Horde and Blackwater. Each set is treated as one "area". Two areas are much busier
+than the others and one is empty. Which area is yours isn't in the API, so the site lets you pick
+(it remembers your choice).
+
+## Hosting: GitHub Pages plus a scheduled GitHub Action
+
+There's no server. `.github/workflows/update.yml` runs hourly:
+
+1. restores the item catalog and price history from the `data` branch,
+2. runs `scripts/build.mjs` (about 330 MB of auction JSON per run, crunched in under a minute),
+3. force-pushes the updated history back to `data` (one commit, so the repo doesn't grow),
+4. deploys `site/` (HTML plus the generated JSON) to GitHub Pages.
+
+Setup once:
+
+1. Create a Blizzard API client at https://develop.battle.net/access/clients.
+2. In the GitHub repo, go to Settings, then Secrets and variables, then Actions, and add
+   `BLIZZARD_CLIENT_ID` and `BLIZZARD_CLIENT_SECRET`.
+3. In Settings, then Pages, set Source to **GitHub Actions**.
+4. Run the workflow once from the Actions tab (or push to `main`).
+
+A Cloudflare Worker isn't a good fit here: each refresh parses about 330 MB of JSON, well past a
+Worker's 128 MB memory limit.
+
+## Run locally
+
+Needs Node 20 or newer. No npm install.
+
+```sh
+cp .env.example .env    # add BLIZZARD_CLIENT_ID / BLIZZARD_CLIENT_SECRET (or a BLIZZARD_TOKEN)
+npm run build           # writes site/data/ and store/
+npm run serve           # http://localhost:5173
+```
+
+The first build takes about two minutes, because it looks up every item's name, vendor price and icon
+once and caches them in `store/catalog.json`. After that it takes about ten seconds.
+
+## Caveats
+
+- Data is up to an hour old; the best snipes may already be gone.
+- About 280 items listed on the AH (mostly new Forever items) aren't in the item API yet and show as
+  `Item #id`.
+- Random-enchant gear is priced per enchant, but the API doesn't give the enchant's name.
+- Listing deposits aren't included in profit figures.
