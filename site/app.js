@@ -5,6 +5,9 @@ const TIME_LEFT = ['under 30m', '30m to 2h', '2h to 8h', '8h to 24h'];
 const FACTION_NAME = { alliance: 'Alliance', horde: 'Horde', blackwater: 'Blackwater' };
 const QUALITY_NAME = ['Poor', 'Common', 'Uncommon', 'Rare', 'Epic', 'Legendary'];
 const SOURCE_NAME = { own: 'this house', region: 'other areas', hist: 'its 7-day history' };
+const MAT_SOURCE = ['auction house', 'vendor', 'craft it'];
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const GATHER_NAME = { herb: 'Herbs', mine: 'Ore, stone and bars', skin: 'Leather and hides', cloth: 'Cloth', cook: 'Meat and fish', elem: 'Elemental', ench: 'Enchanting mats' };
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -75,6 +78,32 @@ function rowActions(id) {
     <button type="button" class="icon-btn" data-watch="${id}" aria-pressed="${on}" aria-label="${on ? 'Remove from' : 'Add to'} watchlist">${starSvg}</button>
     <button type="button" class="icon-btn" data-copy="${id}" aria-label="Copy item name for the auction house search">${copySvg}</button></span>`;
 }
+const NOT_YET = '<span class="muted" title="Sell-through is measured between hourly snapshots and shows once the site has a few hours of it">soon</span>';
+function spdCell(v) {
+  if (v == null) return NOT_YET;
+  if (v === 0) return '<span class="muted">none seen</span>';
+  return v < 0.1 ? '<span class="muted">under 0.1</span>' : v >= 10 ? Math.round(v).toLocaleString('en-US') : v.toFixed(1);
+}
+const spdCol = (cls = 'hide-md') => ({ key: 'spd', label: 'Sold a day', r: 1, render: d => spdCell(d.spd), sortVal: d => d.spd ?? -1, cls });
+// UTC hour from the data -> this browser's local hour
+const localHour = h => ((Math.round(h - new Date().getTimezoneOffset() / 60) % 24) + 24) % 24;
+const fmtHour = h => new Date(2000, 0, 1, h).toLocaleTimeString(undefined, { hour: 'numeric' });
+function pctText(f) { const p = Math.round(f * 100); return `${p > 0 ? '+' : p < 0 ? '−' : ''}${Math.abs(p)}%`; }
+function matsCell(d) {
+  return `<details class="mats"><summary>${d.mats.length} material${d.mats.length === 1 ? '' : 's'}</summary><ul>${d.mats.map(([id, q, u, src]) =>
+    `<li><span>${q} × <button type="button" class="item__name q${item(id).q}" data-open="${id}">${esc(item(id).name)}</button></span>${money(u)}<span class="muted">${MAT_SOURCE[src]}</span></li>`).join('')}</ul></details>`;
+}
+// Small bar chart (HTML, so its labels stay readable at any width); the top bars are highlighted.
+function bars(values, labels, { title, fmt = v => v, top = 3 } = {}) {
+  const max = Math.max(...values, 0);
+  if (!max) return '';
+  const cut = [...values].sort((a, b) => b - a)[Math.min(top, values.length) - 1];
+  const every = values.length > 12 ? 3 : 1;
+  const cols = values.map((v, i) => `<span class="bar${v >= cut && v > 0 ? ' bar--hot' : ''}" style="--h: ${Math.max(1, Math.round((v / max) * 100))}%" title="${esc(labels[i])}: ${esc(fmt(v))}"></span>`).join('');
+  const axis = labels.map((l, i) => `<span>${i % every ? '' : esc(l)}</span>`).join('');
+  return `<div class="bars" role="img" aria-label="${esc(title)}"><div class="bars__plot">${cols}</div><div class="bars__axis" aria-hidden="true">${axis}</div></div>`;
+}
+
 function confCell(d) {
   const src = d.src ? Object.keys(d.src).map(k => SOURCE_NAME[k]).join(', ') : '';
   const n = d.conf || 1;
@@ -89,7 +118,7 @@ async function getJson(path) {
 }
 async function areaFile(kind) {
   const key = `${S.area}/${kind}`;
-  const cache = kind === 'deals' ? S.deals : S.index;
+  const cache = kind === 'deals' ? S.deals : S.index; // index.json and timing.json
   if (!cache.has(key)) cache.set(key, getJson(`area-${S.area}/${kind}.json`));
   return cache.get(key);
 }
@@ -123,7 +152,7 @@ const TABS = {
   snipe: {
     title: 'Listings far below market',
     lead: 'Each listing is compared with the going rate on its own house, in the other areas and, once the site has a week of history, its own past. The lowest of those is the reference, so profit is on the cautious side.',
-    filters: ['q', 'minProfit', 'minDisc', 'conf', 'quality', 'cls', 'group'],
+    filters: ['q', 'minProfit', 'minDisc', 'conf', 'minSpd', 'quality', 'cls', 'group'],
     defaults: { minProfit: 1, minDisc: 30, conf: '2', group: '1' },
     sort: { key: 'profit', dir: -1 },
     filter: (d, p) => d.disc * 100 >= +(p.get('minDisc') || 0) && (d.conf || 1) >= +(p.get('conf') || 1),
@@ -136,6 +165,7 @@ const TABS = {
       { key: 'disc', label: 'Below market', render: d => heat(d.disc) },
       { key: 'profit', label: 'Profit after cut', r: 1, render: d => money(d.profit, 'money--profit') },
       { key: 'conf', label: 'Backed by', render: confCell, cls: 'hide-md' },
+      spdCol(),
       { key: 't', label: 'Time left', render: d => TIME_LEFT[d.t] || '', cls: 'hide-md' },
     ],
   },
@@ -160,7 +190,7 @@ const TABS = {
   arb: {
     title: 'Price gaps between houses',
     lead: 'The same item is cheaper on one house in your area than another. Buy the cheap stock and relist where it sells for more, priced just under the cheapest listing there and after that house\'s cut. Moving goods between Alliance and Horde needs a friend or an alt on the other side, or a trip through Blackwater.',
-    filters: ['q', 'minProfit', 'route', 'quality', 'cls'],
+    filters: ['q', 'minProfit', 'route', 'minSpd', 'quality', 'cls'],
     defaults: { minProfit: 5, route: 'all' },
     sort: { key: 'profit', dir: -1 },
     filter: (d, p) => {
@@ -179,6 +209,7 @@ const TABS = {
       { key: 'disc', label: 'Margin', render: d => heat(d.disc) },
       { key: 'cost', label: 'Outlay', r: 1, render: d => money(d.cost), cls: 'hide-md' },
       { key: 'profit', label: 'Profit after cut', r: 1, render: d => money(d.profit, 'money--profit') },
+      { ...spdCol(), label: 'Sold a day there' },
     ],
     prep: d => ({ ...d, avg: d.cost / d.q, disc: 1 - d.cost / d.q / d.sell }),
   },
@@ -196,10 +227,97 @@ const TABS = {
       { key: 'now', label: 'Now', r: 1, render: d => money(d.now) },
       { key: 'mag', label: 'Change', render: d => heat(Math.min(1, Math.abs(d.change)), d.change > 0).replace(/>\d+%</, `>${d.change > 0 ? '+' : '−'}${Math.round(Math.abs(d.change) * 100)}%<`) },
       { key: 'n', label: 'Listings', r: 1, render: d => d.n, cls: 'hide-sm' },
+      spdCol(),
     ],
     prep: d => ({ ...d, mag: Math.abs(d.change) }),
   },
+  craft: {
+    title: 'What to craft for profit',
+    lead: 'Every recipe priced on each house: materials at the cheapest of the auction house, a vendor, or crafting them yourself, against what the result sells for after the cut. Check the sold-a-day column before making a stack of anything.',
+    filters: ['q', 'minProfit', 'prof', 'minSpd', 'cd', 'quality'],
+    defaults: { minProfit: 1, prof: '', cd: '1' },
+    sort: { key: 'profit', dir: -1 },
+    filter: (d, p) => (!p.get('prof') || d.p === p.get('prof')) && (p.get('cd') === '1' || !d.cd),
+    columns: [
+      { key: 'name', label: 'Makes', render: d => itemCell(d.i).replace(/<span class="item__sub">[^<]*/, `<span class="item__sub">${esc(d.p)}${d.cq !== 1 ? `, makes ${d.cq}` : ''}${d.cd ? ', daily cooldown' : ''}`), sortVal: d => item(d.i).name },
+      { key: 'h', label: 'House', render: d => houseTag(d.h), cls: 'hide-sm' },
+      { key: 'mats', label: 'Materials', render: matsCell, sortVal: d => d.mats.length, cls: 'hide-sm' },
+      { key: 'cost', label: 'Materials cost', r: 1, render: d => money(d.cost) },
+      { key: 'each', label: 'Sells for', r: 1, render: d => money(d.each) + (d.via === 'vendor' ? ' <span class="tag">to a vendor</span>' : '') },
+      { key: 'margin', label: 'Margin', render: d => heat(Math.min(1, d.margin)).replace(/>\d+%</, `>${Math.round(d.margin * 100).toLocaleString('en-US')}%<`) },
+      { key: 'profit', label: 'Profit', r: 1, render: d => money(d.profit, 'money--profit') },
+      spdCol(''),
+      { key: 'n', label: 'Listed', r: 1, render: d => d.n || '<span class="muted">none</span>', cls: 'hide-md' },
+    ],
+    tally: rows => [['Recipes in profit', rows.length.toLocaleString('en-US')], ['Best profit', money(Math.max(0, ...rows.map(d => d.profit)), 'money--big')]],
+    exportNames: rows => rows.slice(0, 40).flatMap(d => d.mats.filter(m => m[3] === 0).map(m => item(m[0]).name)),
+  },
+  farm: {
+    title: 'What to farm',
+    lead: 'Gathered materials ranked by how much gold changes hands for them each day. A high price with nothing selling is a trap; steady sellers are what pay for your time.',
+    filters: ['q', 'gather', 'raw', 'minSpd'],
+    defaults: { gather: '', raw: '1' },
+    get sort() { return { key: (S.meta?.salesHours || 0) >= 6 ? 'gpd' : 'value', dir: -1 }; },
+    filter: (d, p) => (!p.get('gather') || d.g === p.get('gather')) && (p.get('raw') !== '1' || !d.crafted),
+    prep: d => ({ ...d, value: d.m * d.qty }),
+    columns: [
+      { key: 'name', label: 'Item', render: d => itemCell(d.i).replace(/<span class="item__sub">[^<]*/, `<span class="item__sub">${esc(GATHER_NAME[d.g])}${d.lvl ? `, item level ${d.lvl}` : ''}`), sortVal: d => item(d.i).name },
+      { key: 'h', label: 'House', render: d => houseTag(d.h), cls: 'hide-sm' },
+      { key: 'm', label: 'Market each', r: 1, render: d => money(d.m) },
+      { key: 'low', label: 'Lowest', r: 1, render: d => money(d.low), cls: 'hide-md' },
+      { key: 'qty', label: 'Listed', r: 1, render: d => d.qty.toLocaleString('en-US'), cls: 'hide-sm' },
+      spdCol(''),
+      { key: 'gpd', label: 'Gold traded a day', r: 1, render: d => d.gpd == null ? NOT_YET : money(d.gpd, 'money--profit'), sortVal: d => d.gpd ?? -1 },
+      { key: 'value', label: 'Listed value', r: 1, render: d => money(d.value), cls: 'hide-md' },
+      { key: 'trend', label: 'Week trend', r: 1, render: d => d.trend == null ? '<span class="muted">needs history</span>' : pctText(d.trend), sortVal: d => d.trend ?? -9, cls: 'hide-sm' },
+    ],
+    tally: rows => {
+      const gpd = rows.reduce((a, d) => a + (d.gpd || 0), 0);
+      return [['Materials', rows.length.toLocaleString('en-US')], gpd ? ['Gold traded a day', money(gpd, 'money--big')] : ['Listed value', money(rows.reduce((a, d) => a + d.value, 0), 'money--big')]];
+    },
+  },
+  when: {
+    title: 'When to sell',
+    lead: 'When buyers in your area are on, and which items fetch more on certain days. Hours are in your local time; days follow US Eastern time.',
+    source: 'timing',
+    filters: ['q', 'minSpd'],
+    defaults: {},
+    sort: { key: 'profit', dir: -1 },
+    houseOf: () => [],
+    above: whenCharts,
+    empty: () => (S.meta.timingDays || 0) < 14
+      ? ['Weekday patterns need two weeks', `An item needs at least two readings on every day of the week before its best day means anything. The site has ${S.meta.timingDays || 0} day${S.meta.timingDays === 1 ? '' : 's'} so far.`]
+      : ['No items match', 'Clear the name filter or lower the minimum sold a day.'],
+    columns: [
+      { key: 'name', label: 'Item', render: d => itemCell(d.i), sortVal: d => item(d.i).name },
+      { key: 'best', label: 'Best day to sell', render: d => DAYS[d.best], sortVal: d => d.best },
+      { key: 'worst', label: 'Cheapest day to buy', render: d => DAYS[d.worst], sortVal: d => d.worst, cls: 'hide-sm' },
+      { key: 'swing', label: 'Price swing', render: d => heat(Math.min(1, d.swing * 4)).replace(/>\d+%</, `>${Math.round(d.swing * 100)}%<`) },
+      { key: 'price', label: 'Typical price', r: 1, render: d => money(d.price), cls: 'hide-md' },
+      { key: 'peak', label: 'Busiest hours', render: d => d.peak == null ? '<span class="muted">no sales seen</span>' : `${fmtHour(localHour(d.peak))} to ${fmtHour(localHour(d.peak + 3))}`, sortVal: d => d.peak == null ? 99 : localHour(d.peak), cls: 'hide-sm' },
+      spdCol(''),
+    ],
+    tally: rows => [['Days of sales data', (S.meta.timingDays || 0).toLocaleString('en-US')], ['Items with a best day', rows.length.toLocaleString('en-US')]],
+  },
 };
+
+function whenCharts(t) {
+  const days = S.meta.timingDays || 0;
+  const hrs = Array(24).fill(0);
+  t.hours.forEach((v, utc) => { hrs[localHour(utc)] += v; });
+  const hourChart = bars(hrs, hrs.map((_, h) => fmtHour(h)), { title: 'Gold spent on the auction house per hour of the day', fmt: v => moneyText(v) + ' an hour' });
+  const dayChart = bars(t.days, DAYS.map(d => d.slice(0, 3)), { title: 'Gold spent on the auction house per weekday', fmt: v => moneyText(v) + ' a day', top: 2 });
+  const ranked = t.price.map((p, i) => ({ p, i })).filter(x => x.p != null).sort((a, b) => b.p - a.p);
+  const priceLine = ranked.length === 7
+    ? `<p class="chart-note">Prices across the area run highest on ${DAYS[ranked[0].i]} (${pctText(ranked[0].p - 1)}) and lowest on ${DAYS[ranked[6].i]} (${pctText(ranked[6].p - 1)}) against their weekly typical price.</p>`
+    : '';
+  const wait = days < 1 ? 'Sell-through tracking has just started, so these charts fill in over the next day.'
+    : days < 14 ? `Built from ${days} day${days === 1 ? '' : 's'} of sales so far; they settle down after a couple of weeks.` : '';
+  return `<div class="charts">
+    <section class="panel"><h2>When buyers buy</h2>${hourChart || '<p class="muted">No sales measured yet.</p>'}<p class="chart-note">Gold spent per hour, in your local time. Post just before the tall bars so your auctions are up while buyers are.</p></section>
+    <section class="panel"><h2>Busiest days</h2>${dayChart || '<p class="muted">No sales measured yet.</p>'}${priceLine}</section>
+  </div>${wait ? `<p class="chart-note chart-note--wide">${wait}</p>` : ''}`;
+}
 
 // ---------- URL state ----------
 function readHash() {
@@ -232,6 +350,14 @@ function filterBar(tab, rows) {
       <option value="all">Any route</option><option value="neutral"${param('route') === 'neutral' ? ' selected' : ''}>Through Blackwater</option><option value="cross"${param('route') === 'cross' ? ' selected' : ''}>Alliance and Horde</option></select></label>`);
   if (has('dir')) parts.push(`<label class="field"><span class="field__label">Direction</span><select class="select" data-p="dir">
       <option value="down"${param('dir') === 'down' ? ' selected' : ''}>Price drops</option><option value="up"${param('dir') === 'up' ? ' selected' : ''}>Price spikes</option><option value="all"${param('dir') === 'all' ? ' selected' : ''}>Both</option></select></label>`);
+  if (has('minSpd')) parts.push(`<label class="field"><span class="field__label">Min sold a day</span><input class="input input--num" data-p="minSpd" type="number" min="0" step="0.5" value="${esc(param('minSpd'))}" placeholder="any"></label>`);
+  if (has('prof')) {
+    const profs = [...new Set(rows.map(d => d.p))].sort();
+    parts.push(`<label class="field"><span class="field__label">Profession</span><select class="select" data-p="prof"><option value="">All</option>${profs.map(p => `<option${param('prof') === p ? ' selected' : ''}>${esc(p)}</option>`).join('')}</select></label>`);
+  }
+  if (has('gather')) parts.push(`<label class="field"><span class="field__label">Gathered by</span><select class="select" data-p="gather"><option value="">Anything</option>${Object.entries(GATHER_NAME).map(([k, n]) => `<option value="${k}"${param('gather') === k ? ' selected' : ''}>${n}</option>`).join('')}</select></label>`);
+  if (has('raw')) parts.push(`<label class="check"><input type="checkbox" data-p="raw" ${param('raw') === '1' ? 'checked' : ''}> Raw materials only</label>`);
+  if (has('cd')) parts.push(`<label class="check"><input type="checkbox" data-p="cd" ${param('cd') === '1' ? 'checked' : ''}> Include daily cooldowns</label>`);
   if (has('quality')) parts.push(`<label class="field"><span class="field__label">Quality</span><select class="select" data-p="quality">
       <option value="">Any</option>${[1, 2, 3, 4].map(q => `<option value="${q}"${param('quality') === String(q) ? ' selected' : ''}>${QUALITY_NAME[q]} or better</option>`).join('')}</select></label>`);
   if (has('cls')) {
@@ -251,6 +377,7 @@ function applyFilters(tab, rows) {
   const minProfit = Math.round(+param('minProfit') * 10000) || 0;
   const quality = +param('quality') || 0;
   const cls = param('cls');
+  const minSpd = +param('minSpd') || 0;
   const faction = S.faction;
   return rows.filter(d => {
     const it = item(d.i);
@@ -258,9 +385,10 @@ function applyFilters(tab, rows) {
     if (minProfit && (d.profit ?? Infinity) < minProfit) return false;
     if (quality && it.q < quality) return false;
     if (cls !== '' && String(it.cls) !== cls) return false;
+    if (minSpd && d.spd != null && d.spd < minSpd) return false;
     if (faction !== 'all') {
       const hs = tab.houseOf ? tab.houseOf(d) : [d.h];
-      if (!hs.some(h => house(h).faction === faction)) return false;
+      if (hs.length && !hs.some(h => house(h).faction === faction)) return false;
     }
     return tab.filter ? tab.filter(d, { get: k => param(k, tab) }) : true;
   });
@@ -296,9 +424,10 @@ async function renderDealTab() {
   const tab = TABS[S.tab];
   const filters = $('#filters');
   loading();
-  let deals;
-  try { deals = await areaFile('deals'); } catch (e) { return showError(e); }
-  let rows = (deals[S.tab] || []).map(d => tab.prep ? tab.prep(d) : d);
+  let data;
+  try { data = await areaFile(tab.source || 'deals'); } catch (e) { return showError(e); }
+  let rows = ((tab.source ? data.items : data[S.tab]) || []).map(d => tab.prep ? tab.prep(d) : d);
+  const above = tab.above ? tab.above(data) : '';
   filters.hidden = false;
   filters.innerHTML = filterBar(tab, rows);
   rows = applyFilters(tab, rows);
@@ -313,7 +442,7 @@ async function renderDealTab() {
 
   const totalCost = rows.reduce((s, d) => s + (d.cost ?? d.next ?? 0), 0);
   const totalProfit = rows.reduce((s, d) => s + (d.profit ?? 0), 0);
-  const tally = S.tab === 'movers'
+  const tally = tab.tally ? tab.tally(rows, data) : S.tab === 'movers'
     ? [['Items moved', rows.length.toLocaleString('en-US')]]
     : [['Deals', rows.length.toLocaleString('en-US')], ['Cost to buy them all', money(totalCost, 'money--big')], ['Profit if all resold', money(totalProfit, 'money--big')]];
   setIntro(tab.title, tab.lead, tally);
@@ -321,9 +450,10 @@ async function renderDealTab() {
   view().setAttribute('aria-busy', 'false');
   if (!rows.length) {
     const noHistory = S.tab === 'movers' && (S.meta.historySnapshots || 0) < 12;
-    view().innerHTML = noHistory
+    const custom = tab.empty?.();
+    view().innerHTML = above + (custom ? stateBox('empty', custom[0], custom[1]) : noHistory
       ? stateBox('empty', 'Not enough history yet', `Price movers compare today with the last seven days on each house. The site has ${S.meta.historySnapshots} hourly snapshot${S.meta.historySnapshots === 1 ? '' : 's'} so far; this fills in after about half a day.`)
-      : stateBox('empty', 'Nothing matches these filters', 'Lower the minimum profit or discount, or widen the house and quality choices.', '<button type="button" class="btn btn--ghost" id="reset-filters-2">Reset filters</button>');
+      : stateBox('empty', 'Nothing matches these filters', 'Lower the minimum profit or discount, or widen the house and quality choices.', '<button type="button" class="btn btn--ghost" id="reset-filters-2">Reset filters</button>'));
     return;
   }
   const shown = rows.slice(0, S.limit);
@@ -333,7 +463,7 @@ async function renderDealTab() {
     return `<th scope="col" class="${c.r ? 'r ' : ''}${c.cls || ''}"${sorted ? ` aria-sort="${dir < 0 ? 'descending' : 'ascending'}"` : ''}><button type="button" class="sort" data-sort="${c.key}">${c.label}${arrow}</button></th>`;
   }).join('') + '<th scope="col"><span class="visually-hidden">Actions</span></th>';
   const body = shown.map(d => `<tr>${tab.columns.map(c => `<td class="${c.r ? 'r ' : ''}${c.cls || ''}">${c.render(d)}</td>`).join('')}<td class="r">${rowActions(d.i)}</td></tr>`).join('');
-  view().innerHTML = `<div class="table-wrap"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>
+  view().innerHTML = `${above}<div class="table-wrap"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>
     <div class="more">${rows.length > shown.length ? `<span>Showing ${shown.length} of ${rows.length.toLocaleString('en-US')}</span><button type="button" class="btn btn--ghost" id="show-more">Show ${Math.min(PAGE, rows.length - shown.length)} more</button>` : `<span>All ${rows.length.toLocaleString('en-US')} shown</span>`}</div>`;
 }
 
@@ -399,6 +529,10 @@ function renderGuide() {
     <article><h2>Under market</h2><p>The reference price is the lowest of up to three readings: the going rate on the same house without this listing, the median across the other areas, and the house's own 7-day history. The 35th percentile of listed stock, with silly prices trimmed, counts as the going rate.</p><p>Profit takes off the house's cut: 5% on Alliance and Horde, 15% on Blackwater. Listing deposits aren't included.</p></article>
     <article><h2>Ending bids</h2><p>Auctions with under two hours left, where the next bid (5% over the current one) is at least 30% under market. Someone can still outbid you.</p></article>
     <article><h2>House gaps</h2><p>The same item, cheaper on one house in your area than another. The sell price undercuts the cheapest listing there, never above the regional rate, and the quantity never exceeds what that house already lists.</p></article>
+    <article><h2>Crafting</h2><p>Every profession recipe from Blizzard's API, priced on each house. Each material costs the cheapest of its going rate there, a vendor (thread, vials, flux, dyes and the like) or crafting it from its own materials. Transmutes and Mooncloth have cooldowns, so they're never assumed for materials.</p><p>The result's price undercuts the cheapest listing, is capped at 120% of the going rate in the other areas, and loses the house's cut. If a vendor pays more, that's the price used.</p></article>
+    <article><h2>Sold a day</h2><p>Each hourly snapshot is compared with the one before. An auction that disappears with two hours or more left didn't expire, so somebody bought it (or its seller cancelled). A stack that shrank was partly bought. The rate is units over the last seven days.</p><p>It undercounts short auctions, so read it as a comparison between items, not an exact count.</p></article>
+    <article><h2>Farming</h2><p>Herbs, ore, leather, cloth, meat, elemental and enchanting materials, ranked by gold traded a day: the going rate times units sold. The week trend compares today's price with the house's own 7-day typical price.</p></article>
+    <article><h2>When to sell</h2><p>Sales are grouped by the hour they happened and by weekday, and each item's price is compared with its own week. Weekday patterns need two readings on every day, so they appear after about two weeks.</p></article>
     <article><h2>Areas</h2><p>WoW Forever has no realms. Blizzard's API lists five sets of Alliance, Horde and Blackwater houses under the PvP ruleset; each set is one area here. Pick yours at the top: it's the one whose listings match what you see in game.</p></article>
     <article><h2>Before you buy</h2><p>Data is up to an hour old, so the cheapest items may already be gone. Random-enchant gear (“of the Bear” and the like) is priced per enchant, but the enchant name isn't in the API, so check it in game.</p></article>
   </div>`;
@@ -439,14 +573,15 @@ async function openItem(id) {
     const stats = index[id] || {};
     const statsRows = hs.filter(h => h.listings).map(h => {
       const s = stats[h.id];
-      return `<tr><td>${houseTag(h.id)}</td><td class="r">${s ? s[0] : 0}</td><td class="r">${s ? s[1].toLocaleString('en-US') : 0}</td><td class="r">${s && s[2] ? money(s[2]) : '<span class="muted">none</span>'}</td><td class="r">${s && s[3] ? money(s[3]) : '<span class="muted">none</span>'}</td></tr>`;
+      return `<tr><td>${houseTag(h.id)}</td><td class="r">${s ? s[0] : 0}</td><td class="r">${s ? s[1].toLocaleString('en-US') : 0}</td><td class="r">${s && s[2] ? money(s[2]) : '<span class="muted">none</span>'}</td><td class="r">${s && s[3] ? money(s[3]) : '<span class="muted">none</span>'}</td><td class="r">${spdCell(s ? s[4] : null)}</td></tr>`;
     }).join('');
     const lrows = (listings || []).filter(l => S.faction === 'all' || house(l[0]).faction === S.faction).sort((a, b) => (a[1] || Infinity) - (b[1] || Infinity)).slice(0, 150).map(l =>
       `<tr><td>${houseTag(l[0])}</td><td class="r">${l[1] ? money(l[1]) : '<span class="muted">bid only</span>'}</td><td class="r">${l[2].toLocaleString('en-US')}</td><td class="r hide-sm">${l[4] ? money(l[4]) : ''}</td><td>${TIME_LEFT[l[5]] || ''}</td></tr>`).join('');
     body.querySelector('.skeleton').outerHTML = `
       <h3>This area right now</h3>
-      <div class="table-wrap"><table><thead><tr><th scope="col">House</th><th scope="col" class="r">Listings</th><th scope="col" class="r">Qty</th><th scope="col" class="r">Lowest</th><th scope="col" class="r">Market</th></tr></thead><tbody>${statsRows}</tbody></table></div>
+      <div class="table-wrap"><table><thead><tr><th scope="col">House</th><th scope="col" class="r">Listings</th><th scope="col" class="r">Qty</th><th scope="col" class="r">Lowest</th><th scope="col" class="r">Market</th><th scope="col" class="r">Sold a day</th></tr></thead><tbody>${statsRows}</tbody></table></div>
       <h3>Market price over time</h3>${chart(hist, hs)}
+      ${itemTiming(hist?.T)}
       <h3>Listings, cheapest first</h3>
       ${lrows ? `<div class="table-wrap"><table><thead><tr><th scope="col">House</th><th scope="col" class="r">Each</th><th scope="col" class="r">Qty</th><th scope="col" class="r hide-sm">Bid</th><th scope="col">Time left</th></tr></thead><tbody>${lrows}</tbody></table></div>` : '<p class="muted">No listings in this area right now.</p>'}`;
   } catch (e) {
@@ -471,6 +606,16 @@ function chart(hist, hs) {
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Market price over time by house">${grid}${lines}
     <text x="${P.l}" y="${H - 4}">${fmt(x0)}</text><text x="${W - P.r}" y="${H - 4}" text-anchor="end">${fmt(x1)}</text></svg>
     <div class="legend">${series.map(s => `<span class="house house--${s.h.faction}">${FACTION_NAME[s.h.faction]}</span>`).join('')}</div>`;
+}
+function itemTiming(T) {
+  if (!T) return '';
+  const hrs = Array(24).fill(0);
+  T.h.forEach((v, utc) => { hrs[localHour(utc)] += v; });
+  const hourChart = bars(hrs, hrs.map((_, h) => fmtHour(h)), { title: 'Units sold per hour of the day', fmt: v => `${v.toFixed(1)} an hour` });
+  const full = T.pn.every(n => n >= 2);
+  const days = T.p.map((p, i) => p == null ? '' : `<tr><td>${DAYS[i]}</td><td class="r">${pctText(p - 1)}</td><td class="r">${T.d[i] ? T.d[i].toFixed(1) : '<span class="muted">none seen</span>'}</td></tr>`).join('');
+  return `<h3>When it sells</h3>${hourChart || '<p class="muted">No sales of this item measured yet.</p>'}
+    ${days ? `<div class="table-wrap"><table><thead><tr><th scope="col">Day</th><th scope="col" class="r">Price against its week</th><th scope="col" class="r">Sold a day</th></tr></thead><tbody>${days}</tbody></table></div>${full ? '' : '<p class="chart-note">Some days have only one reading so far; treat this as a first look.</p>'}` : ''}`;
 }
 function closeItem() {
   $('#drawer').hidden = true;
@@ -509,7 +654,8 @@ document.addEventListener('click', e => {
   if (t.id === 'retry') { S.deals.clear(); S.index.clear(); render(); return; }
   if (t.id === 'drawer-close') { closeItem(); return; }
   if (t.id === 'export-list') {
-    const names = [...new Set((S.rows || []).slice(0, 300).map(d => item(d.i).name))];
+    const tab = TABS[S.tab];
+    const names = [...new Set(tab?.exportNames ? tab.exportNames(S.rows || []) : (S.rows || []).slice(0, 300).map(d => item(d.i).name))];
     if (!names.length) { toast('Nothing to copy'); return; }
     copy(`Bargain Hunter^${names.map(n => `"${n}"`).join('^')}`, `Copied ${names.length} items. In game: Auctionator, Shopping, Import.`);
     return;

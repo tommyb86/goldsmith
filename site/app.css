@@ -222,6 +222,29 @@ td.num, td.r { font-variant-numeric: tabular-nums; }
 .chart text { fill: var(--color-muted); font-size: 11px; font-family: var(--font-body); }
 .legend { display: flex; gap: var(--space-md); font-size: var(--text-xs); color: var(--color-muted); margin-top: var(--space-2xs); }
 
+/* ---------- crafting materials ---------- */
+.mats summary { cursor: pointer; color: var(--color-ink-2); border-radius: 6px; list-style-position: inside; }
+.mats summary:hover { color: var(--color-ink); }
+.mats summary:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.mats ul { list-style: none; margin: var(--space-xs) 0 0; padding: 0; display: grid; gap: var(--space-2xs); }
+.mats ul { grid-template-columns: auto auto auto; column-gap: var(--space-sm); }
+.mats li { display: contents; }
+.mats li > * { align-self: center; }
+.mats .item__name { font-size: var(--text-sm); max-width: none; overflow: visible; }
+.mats .muted { font-size: var(--text-xs); }
+
+/* ---------- timing charts ---------- */
+.charts { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--space-md); margin-bottom: var(--space-md); }
+.panel { padding: var(--space-md) var(--space-lg); color: var(--color-ink); background: var(--color-paper-2); border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-well); }
+.panel h2 { font-size: var(--text-lg); margin-bottom: var(--space-sm); }
+.bars__plot, .bars__axis { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--space-3xs); }
+.bars__plot { height: 120px; align-items: end; border-bottom: var(--rule-hair) solid var(--color-rule); }
+.bar { height: var(--h); border-radius: 3px 3px 0 0; background: color-mix(in oklab, var(--color-ink) 22%, transparent); }
+.bar--hot { background: var(--color-accent); }
+.bars__axis { margin-top: var(--space-2xs); font-size: var(--text-xs); color: var(--color-muted); text-align: center; white-space: nowrap; }
+.chart-note { margin-top: var(--space-xs); color: var(--color-muted); font-size: var(--text-sm); max-width: 64ch; }
+.chart-note--wide { margin: 0 0 var(--space-md); }
+
 .footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-xs) var(--space-lg); padding-block: var(--space-lg); border-top: var(--rule-hair) solid var(--color-rule); color: var(--color-muted); font-size: var(--text-xs); }
 
 .toast { position: fixed; left: 50%; bottom: var(--space-lg); z-index: var(--z-toast); transform: translate(-50%, 16px); opacity: 0; pointer-events: none; padding: var(--space-xs) var(--space-md); border-radius: var(--radius-pill); background: var(--color-ink); color: var(--color-paper); font-size: var(--text-sm); font-weight: 500; transition: opacity var(--dur-short) var(--ease-out), transform var(--dur-short) var(--ease-out); }
@@ -237,6 +260,7 @@ td.num, td.r { font-variant-numeric: tabular-nums; }
   .intro { grid-template-columns: minmax(0, 1fr); }
   .tally { flex-wrap: wrap; gap: var(--space-md) var(--space-lg); }
   .guide { grid-template-columns: minmax(0, 1fr); }
+  .charts { grid-template-columns: minmax(0, 1fr); }
   .hide-md { display: none; }
 }
 @media (max-width: 40rem) {

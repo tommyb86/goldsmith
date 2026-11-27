@@ -11,6 +11,16 @@ PvP auction houses through Blizzard's Game Data API and sorts out:
 - **House gaps**: the same item cheaper on one house in your area than another (Alliance, Horde,
   Blackwater). Sell price undercuts the cheapest listing there and quantity is capped at what that
   house already lists.
+- **Crafting**: every profession recipe from the API, priced per house. Materials cost the cheapest of
+  the AH, a vendor, or crafting them yourself (cooldown crafts such as transmutes and Mooncloth are
+  never assumed); the result sells just under the cheapest listing, capped at 120% of the other areas'
+  price, or to a vendor if that pays more.
+- **Farming**: herbs, ore, leather, cloth, meat, elemental and enchanting mats ranked by gold traded a day.
+- **Sold a day** on every deal: each snapshot is compared with the last. An auction that disappears with
+  2h or more left was bought (or cancelled), and a shrunk stack was partly bought. It's a floor, best used
+  to compare items.
+- **When to sell**: gold spent per hour and per weekday in your area, plus items whose price depends on
+  the day (needs about two weeks of history).
 - **Price movers**: items far off their own 7-day typical price (fills in after about 12 hours of history).
 - **Item lookup** with every listing and a price-history chart, and a **watchlist** with target prices
   (saved in your browser).
@@ -27,7 +37,8 @@ than the others and one is empty. Which area is yours isn't in the API, so the s
 
 There's no server. `.github/workflows/update.yml` runs hourly:
 
-1. restores the item catalog and price history from the `data` branch,
+1. restores the item catalog, recipes, price and sales history and the previous snapshot's auction ids
+   from the `data` branch,
 2. runs `scripts/build.mjs` (about 330 MB of auction JSON per run, crunched in under a minute),
 3. force-pushes the updated history back to `data` (one commit, so the repo doesn't grow),
 4. deploys `site/` (HTML plus the generated JSON) to GitHub Pages.
@@ -63,3 +74,6 @@ once and caches them in `store/catalog.json`. After that it takes about ten seco
   `Item #id`.
 - Random-enchant gear is priced per enchant, but the API doesn't give the enchant's name.
 - Listing deposits aren't included in profit figures.
+- The vendor-sold reagent list (thread, vials, flux, dyes, spices) is kept by hand in
+  `scripts/lib/recipes.mjs`, because the API gives every item a buy price but not whether a vendor sells it.
+- Profession skill requirements aren't in the recipe API, so the crafting tab can list recipes you can't make yet.

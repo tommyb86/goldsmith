@@ -8,7 +8,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadEnv, api, pool, en, DYNAMIC } from './lib/blizzard.mjs';
 import { Catalog } from './lib/catalog.mjs';
-import { parseHouse, analyze, updateHistory } from './lib/analyze.mjs';
+import { parseHouse, analyze, updateHistory, marketOf } from './lib/analyze.mjs';
+import { loadRecipes } from './lib/recipes.mjs';
+import { loadPrev, savePrev, diffSales, recordSales, recordWeekdayPrices, salesRates } from './lib/sales.mjs';
+import { computeCrafts, computeFarm, timingFor } from './lib/craft.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 loadEnv(path.join(ROOT, '.env'));
@@ -67,10 +70,12 @@ async function main() {
     log(`house ${h.id} ${h.name}: ${listingsByHouse.get(h.id).length} listings`);
   });
 
-  // ---- item catalog ----
+  // ---- recipes + item catalog ----
+  const recipes = await loadRecipes(STORE, log);
   const catalog = new Catalog(STORE);
   const itemIds = new Set();
   for (const ls of listingsByHouse.values()) for (const L of ls) itemIds.add(L.i);
+  for (const r of recipes) { itemIds.add(r.c); for (const [id] of r.r) itemIds.add(id); }
   await catalog.ensure([...itemIds], log);
   log(`catalog has ${Object.keys(catalog.items).length} items`);
 
@@ -78,11 +83,29 @@ async function main() {
   const historyFile = path.join(STORE, 'history.json.gz');
   let history = { houses: {} };
   try { history = JSON.parse(zlib.gunzipSync(fs.readFileSync(historyFile)).toString('utf8')); } catch { /* first run */ }
-  const res = analyze({ houses, listingsByHouse, catalog, history, now: snapshotTime });
+
+  // ---- sell-through since the last snapshot ----
+  const houseMap = new Map(houses.map(h => [h.id, h]));
+  const prev = loadPrev(STORE);
+  const sold = diffSales(prev, listingsByHouse, snapshotTime);
+  if (sold) {
+    let n = 0; for (const m of sold.values()) for (const q of m.values()) n += q;
+    log(`sell-through: ${n.toLocaleString('en-US')} units sold since ${new Date(prev.t * 1000).toISOString()}`);
+  } else log(prev ? `sell-through: previous snapshot ${prev.t === snapshotTime ? 'is this one' : 'too old'}, skipping` : 'sell-through: first snapshot, nothing to compare');
+  recordSales(history, { sold, prevT: prev?.t, now: snapshotTime, houses: houseMap });
+  const { rates, hours: salesHours } = salesRates(history, snapshotTime);
+  log(`sell-through: ${salesHours.toFixed(1)} hours observed in the last 7 days`);
+
+  const res = analyze({ houses, listingsByHouse, catalog, history, now: snapshotTime, rates });
+  recordWeekdayPrices(history, { now: snapshotTime, houses: houseMap, itemGroups: res.itemGroups, histRef: res.histRef, marketOf });
+  const crafts = computeCrafts({ recipes, houses, itemGroups: res.itemGroups, catalog, spd: res.spd });
+  const farm = computeFarm({ houses, itemGroups: res.itemGroups, catalog, spd: res.spd, histRef: res.histRef, recipes });
+  log(`crafts ${crafts.length}, farmable ${farm.length}`);
   log(`deals: vendor ${res.vendor.length}, snipe ${res.snipe.length}, bids ${res.bids.length}, arb ${res.arb.length}, movers ${res.movers.length}`);
   updateHistory(history, res.itemGroups, snapshotTime);
   fs.mkdirSync(STORE, { recursive: true });
   fs.writeFileSync(historyFile, zlib.gzipSync(JSON.stringify(history)));
+  if (!prev || prev.t < snapshotTime) savePrev(STORE, listingsByHouse, snapshotTime);
 
   // ---- write site data ----
   fs.rmSync(OUT, { recursive: true, force: true });
@@ -101,8 +124,11 @@ async function main() {
       bids: top(res.bids.filter(inArea), 1000),
       arb: top(res.arb.filter(inArea), 1000),
       movers: res.movers.filter(inArea).sort((a, b) => Math.abs(b.change) - Math.abs(a.change)).slice(0, 800),
+      craft: top(crafts.filter(inArea), 1500),
+      farm: farm.filter(inArea),
     };
     for (const list of Object.values(deals)) for (const d of list) usedItems.add(d.i);
+    for (const d of deals.craft) for (const [id] of d.mats) usedItems.add(id);
     writeJson(path.join(OUT, `area-${area}`, 'deals.json'), deals);
 
     // item summary for this area (search + watchlist)
@@ -128,6 +154,41 @@ async function main() {
         ((hshards[itemId % BUCKETS][itemId] ||= {}))[h.id] = pts;
       }
     }
+    // when things sell, per item (drawer) and across the area (timing tab)
+    const T = history.timing?.[area] || {};
+    const obs = history.obs || { hour: Array(24).fill(0), dow: Array(7).fill(0) };
+    const areaHours = Array(24).fill(0), areaDays = Array(7).fill(0), priceSum = Array(7).fill(0), priceW = Array(7).fill(0);
+    const timingItems = [];
+    for (const [itemId, raw] of Object.entries(T)) {
+      const t = timingFor(raw, obs);
+      if (!t) continue;
+      const s = res.summary.get(+itemId);
+      const ms = s ? Object.entries(s).filter(([h]) => hids.has(+h)).map(([, r]) => r[3]).filter(Boolean) : [];
+      const price = ms.length ? ms.sort((a, b) => a - b)[ms.length >> 1] : 0;
+      ((hshards[itemId % BUCKETS][itemId] ||= {})).T = t;
+      usedItems.add(+itemId);
+      t.h.forEach((q, i) => { areaHours[i] += q * price; });
+      t.d.forEach((q, i) => { areaDays[i] += q * price; });
+      const perDay = t.d.reduce((a, b) => a + b, 0) / 7;
+      t.p.forEach((p, i) => { if (p != null) { const w = Math.max(perDay, 0.1) * price; priceSum[i] += p * w; priceW[i] += w; } });
+      // items whose price clearly depends on the weekday (two readings per day at least)
+      if (t.pn.every(n => n >= 2) && price) {
+        const ps = t.p;
+        const best = ps.indexOf(Math.max(...ps)), worst = ps.indexOf(Math.min(...ps));
+        const swing = ps[best] / ps[worst] - 1;
+        let peak = 0, peakQ = -1;
+        for (let i = 0; i < 24; i++) { const q = t.h[i] + t.h[(i + 1) % 24] + t.h[(i + 2) % 24]; if (q > peakQ) { peakQ = q; peak = i; } }
+        if (swing >= 0.05) timingItems.push({ i: +itemId, best, worst, swing: +swing.toFixed(3), price, peak: peakQ > 0 ? peak : null, spd: perDay ? +perDay.toFixed(2) : null, profit: Math.round(price * swing) });
+      }
+    }
+    writeJson(path.join(OUT, `area-${area}`, 'timing.json'), {
+      hours: areaHours.map(Math.round), days: areaDays.map(Math.round),
+      price: priceSum.map((s, i) => priceW[i] ? +(s / priceW[i]).toFixed(4) : null),
+      obsHours: obs.hour.map(h => +h.toFixed(1)), obsDays: obs.dow.map(h => +(h / 24).toFixed(2)),
+      items: timingItems.sort((a, b) => b.profit - a.profit).slice(0, 600),
+    });
+    for (const d of timingItems) usedItems.add(d.i);
+
     shards.forEach((s, i) => writeJson(path.join(OUT, `area-${area}`, 'listings', `${i}.json`), s));
     hshards.forEach((s, i) => writeJson(path.join(OUT, `area-${area}`, 'history', `${i}.json`), s));
 
@@ -138,7 +199,7 @@ async function main() {
         let value = 0; for (const L of ls) value += L.b;
         return { id: h.id, name: h.name, faction: h.faction, listings: ls.length, items: res.itemGroups.get(h.id).size, value };
       }),
-      counts: Object.fromEntries(Object.entries(deals).map(([k, v]) => [k, v.length])),
+      counts: { ...Object.fromEntries(Object.entries(deals).map(([k, v]) => [k, v.length])), when: timingItems.length },
     });
   }
 
@@ -156,6 +217,8 @@ async function main() {
     region: (process.env.REGION || 'us').toUpperCase(),
     ruleset: { id: ruleset.id, name: en(ruleset.name) },
     historySnapshots: history.snapshots?.length || 0,
+    salesHours: +salesHours.toFixed(1),
+    timingDays: +((history.obs?.dow || []).reduce((a, b) => a + b, 0) / 24).toFixed(1),
     historyFrom: history.snapshots?.[0] || snapshotTime,
     buckets: BUCKETS,
     areas: areasMeta,

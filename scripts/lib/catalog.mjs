@@ -14,6 +14,7 @@ function slim(d) {
     cn: en(d.item_class?.name),
     sn: en(d.item_subclass?.name),
     sp: d.sell_price ?? 0,
+    pp: Math.round((d.purchase_price ?? 0) / (d.purchase_quantity || 1)),
     l: d.level ?? 0,
     rl: d.required_level ?? 0,
     st: d.is_stackable ? 1 : 0,
@@ -48,7 +49,8 @@ export class Catalog {
 
   // Make sure every id in `ids` is known. Uses ranged search (1000 ids per call) for speed.
   async ensure(ids, log = console.log) {
-    const missing = [...new Set(ids)].filter(id => !(id in this.items));
+    // Items cached before the buy price was recorded (no `pp`) are looked up again.
+    const missing = [...new Set(ids)].filter(id => !(id in this.items) || (this.items[id].pp === undefined && !this.items[id].unknown));
     if (!missing.length) return;
     const buckets = [...new Set(missing.map(id => Math.floor(id / 1000)))];
     log(`catalog: looking up ${missing.length} new items in ${buckets.length} id ranges`);
@@ -80,7 +82,7 @@ export class Catalog {
           return;
         } catch { /* try next */ }
       }
-      this.items[id] = { n: `Item #${id}`, q: 1, c: -1, cn: '', sn: '', sp: 0, l: 0, rl: 0, st: 0, m: id, unknown: 1 };
+      this.items[id] = { n: `Item #${id}`, q: 1, c: -1, cn: '', sn: '', sp: 0, pp: 0, l: 0, rl: 0, st: 0, m: id, unknown: 1 };
     });
     this.save();
   }

@@ -56,8 +56,11 @@ export function parseHouse(house, auctions, commodities) {
 
 // ---------- analysis ----------
 
-export function analyze({ houses, listingsByHouse, catalog, history, now }) {
+export function analyze({ houses, listingsByHouse, catalog, history, now, rates = new Map() }) {
   const houseById = new Map(houses.map(h => [h.id, h]));
+  // Units sold per day (null until there's enough sell-through history to say).
+  const tracking = rates.size > 0;
+  const spd = (hid, itemId) => tracking ? (rates.get(hid)?.get(itemId) ?? 0) : null;
 
   // house -> key -> {entries (buyout listings, sorted), all (incl. bid-only)}
   const groups = new Map();
@@ -151,7 +154,7 @@ export function analyze({ houses, listingsByHouse, catalog, history, now }) {
           if (profit < 100) continue;
           snipe.push({ a: L.a,
             h: h.id, i: itemId, v: L.v, q: L.q, unit: L.u, cost: L.b, ref: R.ref, src: R.sources, conf: R.conf,
-            disc: +(1 - L.u / R.ref).toFixed(3), profit, belowVendor: sp && L.u < sp ? 1 : 0, t: L.t,
+            disc: +(1 - L.u / R.ref).toFixed(3), profit, belowVendor: sp && L.u < sp ? 1 : 0, t: L.t, spd: spd(h.id, itemId),
           });
         }
       }
@@ -165,7 +168,7 @@ export function analyze({ houses, listingsByHouse, catalog, history, now }) {
         const resale = Math.floor(R.ref * L.q * (1 - cut));
         const profit = resale - next;
         if (next > R.ref * L.q * 0.7 || profit < 100) continue;
-        bids.push({ a: L.a, h: h.id, i: itemId, v: L.v, q: L.q, bid: L.d, next, buyout: L.b, ref: R.ref, conf: R.conf, profit, disc: +(1 - next / (R.ref * L.q)).toFixed(3), t: L.t });
+        bids.push({ a: L.a, h: h.id, i: itemId, v: L.v, q: L.q, bid: L.d, next, buyout: L.b, ref: R.ref, conf: R.conf, profit, disc: +(1 - next / (R.ref * L.q)).toFixed(3), t: L.t, spd: spd(h.id, itemId) });
       }
     }
 
@@ -177,7 +180,7 @@ export function analyze({ houses, listingsByHouse, catalog, history, now }) {
       if (!hr) continue;
       const m = marketOf(entries);
       const change = m / hr - 1;
-      if (Math.abs(change) >= 0.25 && Math.abs(m - hr) >= 500) movers.push({ h: h.id, i: itemId, now: m, usual: hr, change: +change.toFixed(3), n: entries.length });
+      if (Math.abs(change) >= 0.25 && Math.abs(m - hr) >= 500) movers.push({ h: h.id, i: itemId, now: m, usual: hr, change: +change.toFixed(3), n: entries.length, spd: spd(h.id, itemId) });
     }
   }
 
@@ -210,7 +213,7 @@ export function analyze({ houses, listingsByHouse, catalog, history, now }) {
         if (!qty) continue;
         const profit = net * qty - cost;
         if (profit < 5000) continue; // 50s minimum
-        arb.push({ from: src.id, to: dst.id, i: S.entries[0].i, v: S.entries[0].v, q: qty, cost, sell: target, profit, minUnit: S.entries[0].u, dstN: D.entries.length, dstQ: cap, conf: r ? 2 : 1 });
+        arb.push({ from: src.id, to: dst.id, i: S.entries[0].i, v: S.entries[0].v, q: qty, cost, sell: target, profit, minUnit: S.entries[0].u, dstN: D.entries.length, dstQ: cap, conf: r ? 2 : 1, spd: spd(dst.id, S.entries[0].i) });
       }
     }
   }
@@ -223,7 +226,7 @@ export function analyze({ houses, listingsByHouse, catalog, history, now }) {
       let q = 0; for (const e of entries) q += e.q;
       let s = summary.get(itemId);
       if (!s) summary.set(itemId, s = {});
-      s[hid] = [entries.length, q, entries[0].u, marketOf(entries)];
+      s[hid] = [entries.length, q, entries[0].u, marketOf(entries), spd(hid, itemId)];
     }
   }
   // bid-only items still deserve a search entry
@@ -231,10 +234,10 @@ export function analyze({ houses, listingsByHouse, catalog, history, now }) {
     const id = G.all[0].i;
     if (!summary.has(id)) summary.set(id, {});
     const s = summary.get(id);
-    if (!s[hid]) { let q = 0; for (const L of G.all) q += L.q; s[hid] = [G.all.length, q, 0, 0]; }
+    if (!s[hid]) { let q = 0; for (const L of G.all) q += L.q; s[hid] = [G.all.length, q, 0, 0, spd(hid, id)]; }
   }
 
-  return { vendor, snipe, bids, arb, movers, summary, itemGroups, groups, houseById };
+  return { vendor, snipe, bids, arb, movers, summary, itemGroups, groups, houseById, histRef, spd };
 }
 
 // Append this snapshot to history, keeping hourly points for 48h and one point a day for 30 days.
