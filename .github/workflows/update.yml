@@ -39,6 +39,7 @@ jobs:
         env:
           BLIZZARD_CLIENT_ID: ${{ secrets.BLIZZARD_CLIENT_ID }}
           BLIZZARD_CLIENT_SECRET: ${{ secrets.BLIZZARD_CLIENT_SECRET }}
+          BLIZZARD_TOKEN: ${{ secrets.BLIZZARD_TOKEN }}   # optional fallback; expires after ~24h
           REGION: us
           RULESET: PvP
           FORCE: '1'
