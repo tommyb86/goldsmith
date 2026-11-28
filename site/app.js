@@ -193,9 +193,16 @@ async function areaFile(kind) {
   if (!cache.has(key)) cache.set(key, getJson(`area-${S.area}/${kind}.json`));
   return cache.get(key);
 }
+// Listings and history are split into files by item id. A failed load is retried once and never
+// cached, so a blip (say, mid-deploy) doesn't leave an item looking empty for the whole visit.
 async function shard(kind, id) {
   const key = `${S.area}/${kind}/${id % S.meta.buckets}`;
-  if (!S.shards.has(key)) S.shards.set(key, getJson(`area-${S.area}/${kind}/${id % S.meta.buckets}.json`).catch(() => ({})));
+  const path = `area-${S.area}/${kind}/${id % S.meta.buckets}.json`;
+  if (!S.shards.has(key)) {
+    const p = getJson(path).catch(() => new Promise(r => setTimeout(r, 800)).then(() => getJson(path)));
+    S.shards.set(key, p);
+    p.catch(() => S.shards.delete(key));
+  }
   return (await S.shards.get(key))[id];
 }
 
@@ -796,19 +803,19 @@ async function openItem(id) {
     const stats = index[id] || {};
     const statsRows = hs.filter(h => h.listings).map(h => {
       const s = stats[h.id];
-      return `<tr><td>${houseTag(h.id)}</td><td class="r">${s ? s[0] : 0}</td><td class="r">${s ? s[1].toLocaleString('en-US') : 0}</td><td class="r">${s && s[2] ? money(s[2]) : '<span class="muted">none</span>'}</td><td class="r">${s && s[3] ? money(s[3]) : '<span class="muted">none</span>'}</td><td class="r">${spdCell(s ? s[4] : null)}</td></tr>`;
+      return `<tr><td>${houseTag(h.id)}</td><td class="r hide-sm">${s ? s[0] : 0}</td><td class="r">${s ? s[1].toLocaleString('en-US') : 0}</td><td class="r">${s && s[2] ? money(s[2]) : '<span class="muted">none</span>'}</td><td class="r">${s && s[3] ? money(s[3]) : '<span class="muted">none</span>'}</td><td class="r hide-sm">${spdCell(s ? s[4] : null)}</td></tr>`;
     }).join('');
     const lrows = (listings || []).filter(l => S.faction === 'all' || house(l[0]).faction === S.faction).sort((a, b) => (a[1] || Infinity) - (b[1] || Infinity)).slice(0, 150).map(l =>
       `<tr><td>${houseTag(l[0])}</td><td class="r">${l[1] ? money(l[1]) : '<span class="muted">bid only</span>'}</td><td class="r">${l[2].toLocaleString('en-US')}</td><td class="r hide-sm">${l[4] ? money(l[4]) : ''}</td><td>${TIME_LEFT[l[5]] || ''}</td></tr>`).join('');
     body.querySelector('.skeleton').outerHTML = `
       <h3>Your ruleset right now</h3>
-      <div class="table-wrap"><table><thead><tr><th scope="col">House</th><th scope="col" class="r">Listings</th><th scope="col" class="r">Qty</th><th scope="col" class="r">Lowest</th><th scope="col" class="r">Market</th><th scope="col" class="r">Sold a day</th></tr></thead><tbody>${statsRows}</tbody></table></div>
+      <div class="table-wrap"><table><thead><tr><th scope="col">House</th><th scope="col" class="r hide-sm">Listings</th><th scope="col" class="r">Qty</th><th scope="col" class="r">Lowest</th><th scope="col" class="r">Market</th><th scope="col" class="r hide-sm">Sold a day</th></tr></thead><tbody>${statsRows}</tbody></table></div>
       <h3>Market price over time</h3>${chart(hist, hs)}
       ${itemTiming(hist?.T)}
       <h3>Listings, cheapest first</h3>
       ${lrows ? `<div class="table-wrap"><table><thead><tr><th scope="col">House</th><th scope="col" class="r">Each</th><th scope="col" class="r">Qty</th><th scope="col" class="r hide-sm">Bid</th><th scope="col">Time left</th></tr></thead><tbody>${lrows}</tbody></table></div>` : '<p class="muted">No listings on your ruleset right now.</p>'}`;
   } catch (e) {
-    body.querySelector('.skeleton').outerHTML = stateBox('error', 'Couldn\'t load this item', e.message);
+    body.querySelector('.skeleton').outerHTML = stateBox('error', 'Couldn\'t load this item\'s listings', `${e.message}. The site may be mid-update; try again in a moment.`, `<button type="button" class="btn btn--primary" data-open="${id}">Try again</button>`);
   }
 }
 function chart(hist, hs) {

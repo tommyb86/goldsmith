@@ -131,7 +131,7 @@ body { min-height: 100dvh; display: flex; flex-direction: column; }
 .icon-btn[aria-pressed="true"] svg { fill: currentColor; }
 
 /* ---------- ledger ---------- */
-.table-wrap { overflow-x: auto; border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-well); background: color-mix(in oklab, var(--color-paper-2) 40%, var(--color-paper)); }
+.table-wrap { position: relative; overflow-x: auto; border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-well); background: color-mix(in oklab, var(--color-paper-2) 40%, var(--color-paper)); }
 table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
 thead th { background: var(--color-paper-2); text-align: left; font-weight: 500; color: var(--color-muted); padding: 0 var(--space-sm); height: 40px; white-space: nowrap; border-bottom: var(--rule-hair) solid var(--color-rule); }
 thead th.r, td.r { text-align: right; }
