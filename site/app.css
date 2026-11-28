@@ -1,7 +1,8 @@
 /* Hallmark · shape: app screen · genre: atmospheric · theme: Kiln (deal 2/3, seed wow-forever-auction-house-bd76·7dd089c2·2026-11-27·r0)
  * nav: top bar with house controls and a tab strip · signature: the deal ledger, each row's discount set as a heat bar · states: loading, empty, error, full · kiln: ember
  * axes: dark/high-contrast-serif/warm · posture: full-palette · contrast: pass · v2.0.0 */
-/* Hallmark · pre-emit critique: P2 H2 E2 S2 R2 V2 · weakest: dense tables crowd the serif, so Boska is kept to titles and the tally figures */
+/* Hallmark · pre-emit critique: P3 H4 E4 S4 R4 V3 · weakest: P and V, it is a working ledger first; the boxed pick cards that read as a dashboard template were cut for the ledger itself */
+/* Hallmark · audit 2026-11-28 · finish-review: subagent, fix · 8 findings: Home rebuilt as one ledger of best moves; pick cards removed, row 1 is the best move; heat bar on Flip and Mobs; no brown boxes, no orange type, no kicker; filters a plain row; phone bar three rows */
 /* waive: third hue (Kiln do-not) · item quality colours and coin colours are the game's own data language, set as tokens and used only on item names and coin marks */
 @import url("./tokens.css");
 @import url("./base.css");
@@ -99,7 +100,7 @@ body { min-height: 100dvh; display: flex; flex-direction: column; }
 .tally dd { margin: 0; font-family: var(--font-display); font-weight: var(--display-weight); font-size: var(--text-2xl); letter-spacing: -0.03em; font-variant-numeric: lining-nums tabular-nums; line-height: 1.1; white-space: nowrap; }
 
 /* ---------- filters ---------- */
-.filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-sm) var(--space-md); padding: var(--space-md); margin-bottom: var(--space-md); background: var(--color-paper-2); border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-well); }
+.filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-sm) var(--space-md); padding: 0 0 var(--space-md); margin-bottom: var(--space-md); border-bottom: var(--rule-hair) solid var(--color-rule); }
 .filters .field__label { font-size: var(--text-xs); }
 .filters .spacer { flex: 1; }
 .check { display: inline-flex; align-items: center; gap: var(--space-xs); min-height: 36px; font-size: var(--text-sm); color: var(--color-ink-2); cursor: pointer; }
@@ -239,34 +240,28 @@ td.num, td.r { font-variant-numeric: tabular-nums; }
 .more-filters__body { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-sm) var(--space-md); padding-top: var(--space-sm); }
 .tag--warn { color: var(--color-error); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--color-error) 50%, transparent); }
 
-/* ---------- top picks ---------- */
-.pick { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--space-md) var(--space-lg); align-items: start; padding: var(--space-lg); margin-bottom: var(--space-md); color: var(--color-ink); background: color-mix(in oklab, var(--color-accent) 9%, var(--color-paper-2)); border: var(--rule-hair) solid color-mix(in oklab, var(--color-accent) 45%, var(--color-rule)); border-radius: var(--radius-well); }
-.pick__icon { width: 56px; height: 56px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--color-rule); }
-.pick__title { font-size: var(--text-lg); color: var(--color-ink-2); }
-.pick__item { margin-top: var(--space-2xs); }
-.pick__item .item__name { font-size: var(--text-xl); max-width: none; }
-.pick__say { margin-top: var(--space-xs); color: var(--color-ink-2); max-width: 70ch; }
-.pick__say .money { vertical-align: baseline; }
-.pick__link { display: inline-block; margin-top: var(--space-sm); color: var(--color-accent); font-size: var(--text-sm); font-weight: 500; border-radius: 4px; }
-.pick__link:hover { text-decoration-thickness: 2px; }
-.pick__link:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
-.pick__side { display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-xs); }
-.pick__num { display: flex; flex-direction: column-reverse; align-items: flex-end; gap: var(--space-2xs); margin: 0; }
-.pick__num dt { font-size: var(--text-sm); color: var(--color-muted); }
-.pick__num dd { margin: 0; font-family: var(--font-display); font-size: var(--text-2xl); line-height: 1.1; white-space: nowrap; }
-.pick--compact { margin: 0; padding: var(--space-md); }
-.pick--compact .pick__item .item__name { font-size: var(--text-lg); }
-.pick--compact .pick__num dd { font-size: var(--text-xl); }
-.picks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-md); }
-.you-side { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-md); margin-bottom: var(--space-md); }
-.me-card p { color: var(--color-ink-2); margin-bottom: var(--space-sm); }
-.me-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-sm) var(--space-md); margin-top: var(--space-lg); }
-.me-grid .input--num { width: 100%; }
+/* ---------- best moves (Home) and the best row ---------- */
+.moves th[scope="row"] { font-weight: 500; white-space: nowrap; }
+.move-link, .move-more { color: var(--color-ink); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.2em; border-radius: 4px; }
+.move-link:hover, .move-more:hover { text-decoration-thickness: 2px; }
+.move-link:focus-visible, .move-more:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.move-link { font-family: var(--font-display); font-size: var(--text-lg); text-decoration: none; }
+.moves td.moves__how { white-space: normal; color: var(--color-ink-2); min-width: 18rem; }
+.moves tbody tr { height: 64px; }
+.moves td.r .item__sub { margin-left: var(--space-2xs); }
+tbody tr.is-best { background: var(--color-paper-2); }
+.table-note { margin: 0 0 var(--space-xs); color: var(--color-muted); font-size: var(--text-sm); }
 
+/* ---------- character form, mobs, links ---------- */
+.me-grid { display: grid; gap: var(--space-sm) var(--space-md); margin-top: var(--space-sm); }
+.me-grid--3 { grid-template-columns: 6rem minmax(0, 1fr) minmax(0, 1fr); }
+.me-grid--prof { grid-template-columns: minmax(0, 1fr) 6rem; }
+.me-head { margin: var(--space-lg) 0 0; font-size: var(--text-lg); }
+.me-form .chart-note { margin-top: var(--space-2xs); }
+.me-grid .input--num { width: 100%; }
 .mob-link { all: unset; cursor: pointer; font-weight: 500; font-size: var(--text-md); color: var(--color-ink); border-radius: 4px; }
 .mob-link:hover { text-decoration: underline; text-underline-offset: 0.18em; }
 .mob-link:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
-.mob-link--big { font-size: var(--text-xl); }
 .mob-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: var(--space-sm) var(--space-md); margin: var(--space-md) 0 0; }
 .mob-stats div { display: flex; flex-direction: column-reverse; gap: var(--space-3xs); }
 .mob-stats dt { font-size: var(--text-xs); color: var(--color-muted); }
@@ -277,10 +272,9 @@ td.num, td.r { font-variant-numeric: tabular-nums; }
 .footer a { color: inherit; border-radius: 4px; }
 .footer a:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 .where-cell { display: inline-block; max-width: 30ch; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; color: var(--color-ink-2); font-size: var(--text-xs); }
-.ext-link { color: var(--color-accent); font-size: var(--text-sm); font-weight: 500; border-radius: 4px; }
+.ext-link { color: var(--color-ink); text-decoration: underline; text-underline-offset: 0.2em; font-size: var(--text-sm); font-weight: 500; border-radius: 4px; }
 .ext-link:hover { text-decoration-thickness: 2px; }
 .ext-link:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
-.pick__where { color: var(--color-ink); }
 .detail__where { color: var(--color-ink-2); max-width: 60ch; }
 
 /* ---------- crafting materials ---------- */
@@ -322,12 +316,26 @@ td.num, td.r { font-variant-numeric: tabular-nums; }
   .tally { flex-wrap: wrap; gap: var(--space-md) var(--space-lg); }
   .guide { grid-template-columns: minmax(0, 1fr); }
   .charts { grid-template-columns: minmax(0, 1fr); }
-  .picks, .you-side { grid-template-columns: minmax(0, 1fr); }
   .hide-md { display: none; }
 }
 @media (max-width: 40rem) {
   .scope { display: none; }
-  .seg { width: 100%; overflow-x: auto; }
+  .seg { width: 100%; overflow-x: auto; order: 3; }
+  .controls .field--inline { order: 1; flex: 1 1 0; min-width: 0; }
+  .controls .field--inline .field__label { display: none; }
+  .controls .field--inline .select { width: 100%; }
+  #me-btn { order: 2; flex: none; }
+  .me-grid--3 { grid-template-columns: 5rem minmax(0, 1fr); }
+  .me-grid--3 .field:last-child { grid-column: 1 / -1; }
+  .moves .item__name { max-width: 11ch; }
+  .moves .move-link { font-size: var(--text-md); }
+  .moves td.r .item__sub { margin-left: 0; }
+  .moves .item__icon { display: none; }
+  .moves td { white-space: normal; }
+  .moves .item__name { white-space: normal; }
+  .moves th, .moves td { padding-inline: var(--space-xs); }
+  .moves td.r .item__sub { display: block; }
+  .search { order: 4; flex-basis: 100%; }
   .seg button { flex: 1; }
   .intro h1 { font-size: var(--text-2xl); }
   .tally dd { font-size: var(--text-xl); }
@@ -336,7 +344,4 @@ td.num, td.r { font-variant-numeric: tabular-nums; }
   .detail td { white-space: normal; }
   .detail .item__name { white-space: normal; max-width: none; }
   .detail .item__icon { width: 28px; height: 28px; }
-  .pick { grid-template-columns: auto minmax(0, 1fr); }
-  .pick__side { grid-column: 1 / -1; flex-direction: row; justify-content: space-between; align-items: center; }
-  .pick__num { align-items: flex-start; }
 }

@@ -111,6 +111,10 @@ function heat(frac, down = false) {
   const cells = Array.from({ length: 5 }, (_, i) => `<i class="${i < on ? 'on' + (i + 1) : ''}"></i>`).join('');
   return `<span class="heat${down ? ' heat--down' : ''}"><span class="heat__bar" aria-hidden="true">${cells}</span><span class="heat__pct">${pct}%</span></span>`;
 }
+function heatBar(frac) {
+  const on = Math.max(0, Math.min(5, Math.ceil(frac * 5 - 0.0001)));
+  return `<span class="heat__bar" aria-hidden="true">${Array.from({ length: 5 }, (_, i) => `<i class="${i < on ? 'on' + (i + 1) : ''}"></i>`).join('')}</span>`;
+}
 function ago(sec) {
   const m = Math.round((Date.now() / 1000 - sec) / 60);
   if (m < 1) return 'just now';
@@ -225,22 +229,6 @@ const chanceText = r => r.skin ? `${r.chance.toFixed(1)} per skin` : pct(r.chanc
 // Skinning skill a mob needs (vanilla rule).
 const skinSkill = L => L <= 10 ? 1 : L <= 20 ? (L - 10) * 10 : L * 5;
 
-function pickCard(tab, d, { compact = false, link = '' } = {}) {
-  if (!d || !tab.pick) return '';
-  const it = tab.pick.head ? tab.pick.head(d) : item(d.i);
-  const [label, value] = tab.pick.num(d);
-  const title = typeof tab.pick.title === 'function' ? tab.pick.title() : tab.pick.title;
-  return `<section class="pick${compact ? ' pick--compact' : ''}" aria-label="${esc(title)}">
-    <img class="pick__icon" src="${iconUrl(it.icon)}" alt="" width="56" height="56" loading="lazy">
-    <div class="pick__body">
-      <h2 class="pick__title">${esc(title)}</h2>
-      <p class="pick__item">${tab.pick.head ? (it.mob ? `<button type="button" class="mob-link mob-link--big" data-mob="${it.mob}">${esc(it.name)}</button>` : `<span class="mob-name">${esc(it.name)}</span>`) : `<button type="button" class="item__name q${it.q}" data-open="${d.i}">${esc(it.name)}</button>`}</p>
-      <p class="pick__say">${tab.pick.say(d)}</p>
-      ${link}
-    </div>
-    <div class="pick__side"><dl class="pick__num"><dt>${label}</dt><dd>${value}</dd></dl>${tab.noActions ? '' : rowActions(d.i)}</div>
-  </section>`;
-}
 function bestOf(tab, rows) {
   if (!tab.pick || !rows.length) return null;
   let best = null, top = -Infinity;
@@ -415,14 +403,16 @@ const TABS = {
     prep: d => ({ ...d, mag: Math.abs(d.change) }),
   },
   craft: {
-    title: 'What to craft for profit',
+    title: "Crafts in profit",
     pick: {
       title: () => S.me ? 'Best thing for you to craft' : 'Best thing to craft',
       score: d => d.profit * liq(d.spd) * (d.cd ? 0.7 : 1),
       say: d => `${esc(d.p)}${d.cd ? ' (daily cooldown)' : ''}. Materials cost ${money(d.cost)} ${where(d.h)}; it sells for ${money(d.each)}${d.via === 'vendor' ? ' to a vendor' : ''}. You'll need ${d.mats.map(m => `${m[1]} × ${esc(item(m[0]).name)}`).join(', ')}.`,
       num: d => ['Profit each craft', money(d.profit, 'money--big')],
     },
-    lead: 'Every recipe priced on each house: materials at the cheapest of the auction house, a vendor, or crafting them yourself, against what the result sells for after the cut. Check the sold-a-day column before making a stack of anything.',
+    lead: "Every recipe priced on your houses: materials at the cheapest of auction house, vendor or crafting them, against what the result sells for after the cut.",
+    headline: rows => `${rows.length.toLocaleString('en-US')} crafts in profit`,
+    bestNote: "Best first: profit, weighed by how often the result sells.",
     filters: ['mine', 'prof', 'minProfit'],
     more: ['q', 'minSpd', 'cd', 'quality'],
     exportable: true,
@@ -442,11 +432,11 @@ const TABS = {
       { key: 'n', label: 'Listed', r: 1, render: d => d.n || '<span class="muted">none</span>', cls: 'hide-md' },
       { key: 'lvl', label: 'Skill, roughly', r: 1, render: d => d.lvl ? `${craftSkill(d.lvl)}` : '<span class="muted">unknown</span>', sortVal: d => d.lvl || 0, cls: 'hide-md' },
     ],
-    tally: rows => [['Recipes in profit', rows.length.toLocaleString('en-US')], ['Best profit', money(Math.max(0, ...rows.map(d => d.profit)), 'money--big')]],
+    tally: () => [],
     exportNames: rows => rows.slice(0, 40).flatMap(d => d.mats.filter(m => m[3] === 0).map(m => item(m[0]).name)),
   },
   farm: {
-    title: 'Gathering',
+    title: "Gathering",
     pick: {
       title: () => S.me ? 'Best thing for you to farm' : 'Best thing to farm',
       score: d => d.gpd ?? d.m * Math.min(d.n, 20) * 0.05,
@@ -455,7 +445,9 @@ const TABS = {
         : `${esc(GATHER_NAME[d.g])}. Sells for ${money(d.m)} each ${where(d.h)}, with ${d.qty.toLocaleString('en-US')} listed.`) + (S.me && missingProf(d) ? ` <strong>Needs ${missingProf(d)}.</strong>` : '') + (() => { const top = S.sourcesNow ? sourcesFor(S.sourcesNow, d.i)[0] : null; return top ? ` <span class="pick__where">Best source: ${sourceText(top)}${top.m.x != null ? ` around ${top.m.x}, ${top.m.y}` : ''} (${top.skin ? chanceText(top) : `${pct(top.chance)} of kills`}).</span>` : whereOf(d.i) ? ` <span class="pick__where">Where: ${esc(whereOf(d.i))}.</span>` : ` ${wowheadLink(d.i)}.`; })(),
       num: d => d.gpd != null ? ['Traded a day', money(d.gpd, 'money--big')] : ['Each', money(d.m, 'money--big')],
     },
-    lead: 'Gathered materials ranked by how much gold changes hands for them each day. A high price with nothing selling is a trap; steady sellers are what pay for your time.',
+    lead: "Gathered materials ranked by the gold that changes hands for them each day.",
+    headline: rows => `${rows.length.toLocaleString('en-US')} materials to gather`,
+    bestNote: "Best first: gold traded a day, or price and stock until sales are measured.",
     needs: loadSources,
     filters: ['mine', 'gather'],
     more: ['q', 'lvl', 'raw', 'minSpd'],
@@ -478,12 +470,14 @@ const TABS = {
     ],
     tally: rows => {
       const gpd = rows.reduce((a, d) => a + (d.gpd || 0), 0);
-      return [['Materials', rows.length.toLocaleString('en-US')], gpd ? ['Gold traded a day', money(gpd, 'money--big')] : ['Listed value', money(rows.reduce((a, d) => a + d.value, 0), 'money--big')]];
+      return gpd ? [['Gold traded a day', money(gpd, 'money--big')]] : [];
     },
   },
   mobs: {
-    title: 'Mobs worth farming',
-    lead: 'Steady gold per kill from real WoW Forever loot that players record with the Drop Tables addon: coins plus every drop of 1% or more at its price on your ruleset (gear at 60%, since it sells slowly). Rarer drops are a bonus, shown apart. Skinning adds its share if your character has it.',
+    title: "Mobs worth farming",
+    lead: "Steady gold per kill from real WoW Forever loot: coins plus drops of 1% or more at your ruleset's prices, skinning included if you have it.",
+    headline: rows => `${rows.length.toLocaleString('en-US')} mobs${S.me ? ` near level ${S.me.level}` : ''}`,
+    bestNote: "Best first: gold a kill, trusting mobs with more recorded kills.",
     source: 'mobs',
     rowsOf: data => data.mobs,
     noActions: true,
@@ -505,7 +499,7 @@ const TABS = {
     columns: [
       { key: 'name', label: 'Mob', render: d => `<div class="item__text">${mobLink(d)}<span class="item__sub">${mobLevel(d)}</span></div>`, sortVal: d => d.name },
       { key: 'z', label: 'Where', render: mobWhere, sortVal: d => d.z },
-      { key: 'value', label: 'Gold a kill', r: 1, render: d => money(d.value, 'money--profit') },
+      { key: 'value', label: 'Gold a kill', r: 1, render: d => `<span class="heat">${heatBar(d.value / S.viewMax)}${money(d.value, 'money--profit')}</span>` },
       { key: 'gph', label: 'Gold an hour', r: 1, render: d => money(d.value * kph()), sortVal: d => d.value, cls: 'hide-sm' },
       { key: 'money', label: 'Coins', r: 1, render: d => money(d.money), cls: 'hide-sm' },
       { key: 'drops', label: 'Best drops', render: d => d.drops[0]?.[2] > 0 ? dropList(d.drops) : '<span class="muted">coins only</span>', sortVal: d => d.drops[0]?.[2] || 0, cls: 'hide-sm' },
@@ -514,12 +508,14 @@ const TABS = {
       { key: 'k', label: 'Kills recorded', r: 1, render: d => d.k.toLocaleString('en-US'), cls: 'hide-md' },
     ],
     exportNames: rows => rows.slice(0, 40).flatMap(d => d.drops.slice(0, 2).map(x => item(x[0]).name)),
-    tally: rows => [['Mobs', rows.length.toLocaleString('en-US')], ['Best per kill', money(Math.max(0, ...rows.map(d => d.value)), 'money--big')]],
+    tally: () => [],
     empty: () => ['No mobs match', 'Widen the level, pick any zone, or lower the minimum recorded kills.'],
   },
   flip: {
-    title: 'Flip: buy low, sell higher',
-    lead: 'Everything on the auction house you can buy and sell for more: listings under the going rate, under what a vendor pays, cheap bids about to end, and price gaps between houses. Profit is after the house cut.',
+    title: "Flips",
+    lead: "Buy on the auction house, sell for more: under the going rate, under vendor price, ending bids and gaps between houses. Profit is after the cut.",
+    headline: rows => `${rows.length.toLocaleString('en-US')} flips on your houses`,
+    bestNote: "Best first: profit, weighed by how often it sells and how sure the price is.",
     rowsOf: data => flipRows(data),
     filters: ['type', 'minProfit'],
     more: ['q', 'minSpd', 'conf', 'quality', 'cls'],
@@ -540,15 +536,18 @@ const TABS = {
       { key: 'unit', label: 'Buy', r: 1, render: d => `${money(d.unit)} <span class="muted">${FACTION_NAME[house(d.h).faction]}</span>${d.type === 'bid' ? ' <span class="tag">bid</span>' : ''}` },
       { key: 'sellEach', label: 'Sell', r: 1, render: d => `${money(d.sellEach)} <span class="muted">${d.type === 'vendor' ? 'vendor' : d.type === 'arb' ? FACTION_NAME[house(d.to).faction] : 'relist'}</span>`, cls: 'hide-sm' },
       { key: 'q', label: 'Qty', r: 1, render: d => d.q.toLocaleString('en-US'), cls: 'hide-md' },
+      { key: 'disc', label: 'Below its price', render: d => heat(Math.max(0, d.disc || 0)), cls: 'hide-sm' },
       { key: 'profit', label: 'Profit', r: 1, render: d => money(d.profit, 'money--profit') },
       spdCol(),
       { key: 't', label: 'Time left', render: d => TIME_LEFT[d.t] || '', cls: 'hide-md' },
     ],
-    tally: rows => [['Flips', rows.length.toLocaleString('en-US')], ['Cost to buy them all', money(rows.reduce((a, d) => a + d.cost, 0), 'money--big')], ['Profit if all resold', money(rows.reduce((a, d) => a + d.profit, 0), 'money--big')]],
+    tally: rows => [['Cost to buy them all', money(rows.reduce((a, d) => a + d.cost, 0), 'money--big')], ['Profit if all resold', money(rows.reduce((a, d) => a + d.profit, 0), 'money--big')]],
   },
   sell: {
-    title: 'Sell now',
-    lead: 'Items selling well above their usual price on a house in your ruleset. If you hold any, this is the time to list them.',
+    title: "Sell now",
+    lead: "Items selling well above their usual price on your houses. If you hold any, list them now.",
+    headline: rows => rows.length ? `${rows.length.toLocaleString('en-US')} items selling above usual` : 'Sell now',
+    bestNote: "Best first: the biggest gain over the usual price, weighed by sales.",
     // Selling high, not just priced high: several listings, a believable rise, and sales when they're measured.
     rowsOf: data => (data.movers || []).filter(d => d.change > 0 && d.change <= 3 && d.n >= 5 && (d.spd == null || d.spd > 0)),
     filters: [],
@@ -570,14 +569,16 @@ const TABS = {
       { key: 'gain', label: 'Above usual', r: 1, render: d => pctText(d.change), sortVal: d => d.now - d.usual },
       spdCol(),
     ],
-    tally: rows => [['Items above usual', rows.length.toLocaleString('en-US')]],
+    tally: () => [],
     empty: () => (S.meta.historySnapshots || 0) < 12
       ? ['Not enough history yet', `This compares today's prices with the last seven days. The site has ${S.meta.historySnapshots} snapshots so far; it fills in after about half a day.`]
       : ['Nothing is selling above usual', 'No item on your ruleset is well above its usual price right now.'],
   },
   loot: {
-    title: 'Loot finder',
-    lead: 'Every item mobs drop, with the best mob to farm it: of the mobs that drop it, the one worth the most gold an hour overall. Search finds mobs too. Narrow it by level, zone, recorded kills and chance.',
+    title: "Loot finder",
+    lead: "Every item mobs drop, with the best mob to farm it. Search finds mobs too.",
+    headline: rows => `${rows.length.toLocaleString('en-US')} items to farm`,
+    bestNote: "Best first: what the drop alone is worth a kill.",
     source: 'mobs',
     needs: loadSources,
     rowsOf: data => lootRows(data),
@@ -603,18 +604,20 @@ const TABS = {
       { key: 'gph', label: 'Mob gold an hour', r: 1, render: d => money(d.gph, 'money--profit') },
       { key: 'k', label: 'Kills recorded', r: 1, render: d => d.m.k.toLocaleString('en-US'), sortVal: d => d.m.k, cls: 'hide-md' },
     ],
-    tally: rows => [['Items', rows.length.toLocaleString('en-US')], ['Mobs to farm them', new Set(rows.map(d => d.m.n)).size.toLocaleString('en-US')]],
+    tally: () => [],
     empty: () => ['Nothing drops that here', 'Widen the level, pick any zone, or lower the minimum kills or chance.'],
   },
   when: {
-    title: 'When to sell',
+    title: "When to sell",
     pick: {
       title: 'Biggest weekday swing',
       score: d => d.profit,
       say: d => `Sell on ${DAYS[d.best]}, buy on ${DAYS[d.worst]}: the price moves about ${Math.round(d.swing * 100)}% across the week.${d.peak != null ? ` Buyers are busiest ${fmtHour(localHour(d.peak))} to ${fmtHour(localHour(d.peak + 3))} your time.` : ''}`,
       num: d => ['Swing', `${Math.round(d.swing * 100)}%`],
     },
-    lead: 'When buyers in your ruleset are on, and which items fetch more on certain days. Hours are in your local time; days follow US Eastern time.',
+    lead: "When buyers on your ruleset are on, and which items fetch more on certain days. Hours are your local time.",
+    headline: () => 'When to sell',
+    bestNote: "Best first: the biggest weekday swing.",
     source: 'timing',
     filters: ['q'],
     more: ['minSpd'],
@@ -659,33 +662,30 @@ function busiestWindow(hours) {
 async function renderYou() {
   $('#filters').hidden = true;
   const me = S.me;
-  setIntro(me ? `Gold for your ${esc(meLabel().toLowerCase())}` : 'Where the gold is right now',
-    me ? 'The best move in each section, fitted to your character. Open a section for the full list.' : 'The best move in each section. Set your character and farming and crafting narrow to what you can do, on your side of the map.');
   loading();
   let deals, timing, mobData;
   try { [deals, timing, mobData] = await Promise.all([areaFile('deals'), areaFile('timing').catch(() => null), areaFile('mobs').catch(() => null)]); } catch (e) { return showError(e); }
-  const cards = [];
-  const link = (href, text) => `<a class="pick__link" href="#/${href}">${text}</a>`;
-  // 1. farm: the best mob for your level and side (no profession needed)
+  const peak = timing ? busiestWindow(timing.hours) : null;
+  setIntro('Best moves right now',
+    `${me ? `For your ${meLabel().replace(/^Level/, 'level')}.` : 'Set your character in the top bar to fit these to your level, side and professions.'}${peak != null ? ` Buyers on your ruleset are busiest from ${fmtHour(peak)} to ${fmtHour((peak + 3) % 24)} your time.` : ''}`);
+  const rows = [];
   if (mobData) {
     const saved = S.params; S.params = new URLSearchParams();
-    let best = null;
-    try { best = bestOf(TABS.mobs, applyFilters(TABS.mobs, mobData.mobs.map(TABS.mobs.prep))); } finally { S.params = saved; }
-    if (best) cards.push(pickCard({ ...TABS.mobs, pick: { ...TABS.mobs.pick, title: me ? `Best thing to farm at level ${me.level}` : 'Best thing to farm' } }, best, { compact: true, link: link('mobs', 'All mobs') }));
+    let m = null;
+    try { m = bestOf(TABS.mobs, applyFilters(TABS.mobs, mobData.mobs.map(TABS.mobs.prep))); } finally { S.params = saved; }
+    if (m) rows.push({ move: 'Farm', href: 'mobs', what: `<div class="item__text">${mobLink(m)}<span class="item__sub">${mobLevel(m)}</span></div>`, how: mobWhere(m), gold: money(m.value, 'money--profit'), unit: 'a kill' });
   }
-  // 2. craft, 3. flip, 4. sell now
-  for (const [key, href, text] of [['craft', 'craft', 'All crafts'], ['flip', 'flip', 'All flips'], ['sell', 'sell', 'Everything selling high']]) {
-    const { best, n } = bestForTab(key, deals);
-    if (best) cards.push(pickCard(TABS[key], best, { compact: true, link: link(href, `${text} (${n.toLocaleString('en-US')})`) }));
-  }
-  const peak = timing ? busiestWindow(timing.hours) : null;
-  const meCard = me
-    ? `<section class="panel me-card"><h2>${esc(meLabel())}</h2><p>${Object.entries(myProfs()).map(([p, sk]) => `${esc(p)} ${sk}`).join(', ') || 'No professions set'}.${me.faction ? '' : ' Set your faction to keep farming out of enemy zones.'}</p><button type="button" class="btn btn--ghost" data-me>Edit character</button></section>`
-    : `<section class="panel me-card"><h2>Set your character</h2><p>Level, faction and professions fit every suggestion to what you can do.</p><button type="button" class="btn btn--primary" data-me>Set your character</button></section>`;
-  const timeCard = `<section class="panel me-card"><h2>When to post</h2><p>${peak != null ? `Buyers on your ruleset spend the most from ${fmtHour(peak)} to ${fmtHour((peak + 3) % 24)} your time. List just before then.` : 'Needs a few hours of sales data; check back later today.'}</p><a class="btn btn--ghost" href="#/when">Timing</a></section>`;
-  setIntro($('#tab-title').textContent, $('#tab-lead').textContent);
+  const c = bestForTab('craft', deals).best;
+  if (c) rows.push({ move: 'Craft', href: 'craft', what: itemCell(c.i), how: `${esc(c.p)}, materials ${money(c.cost)} ${where(c.h)}`, gold: money(c.profit, 'money--profit'), unit: 'profit', heat: heat(Math.min(1, c.margin)).replace(/>\d+%</, `>${Math.round(c.margin * 100).toLocaleString('en-US')}%<`) });
+  const f = bestForTab('flip', deals).best;
+  if (f) rows.push({ move: 'Flip', href: 'flip', what: itemCell(f.i, f.v), how: `${FLIP_NAME[f.type]}: buy at ${money(f.unit)} ${where(f.h)}, sell at ${money(f.sellEach)}${f.type === 'vendor' ? ' to a vendor' : f.type === 'arb' ? ` ${where(f.to)}` : ''}`, gold: money(f.profit, 'money--profit'), unit: 'profit', heat: heat(Math.max(0, f.disc || 0)) });
+  const sl = bestForTab('sell', deals).best;
+  if (sl) rows.push({ move: 'Sell', href: 'sell', what: itemCell(sl.i), how: `Now ${money(sl.now)} ${where(sl.h)}, usually ${money(sl.usual)}`, gold: pctText(sl.change), unit: 'above usual' });
   view().setAttribute('aria-busy', 'false');
-  view().innerHTML = `<div class="picks">${cards.join('') || stateBox('empty', 'Nothing stands out right now', 'Try another faction, or check back after the next hourly update.')}</div><div class="you-side">${meCard}${timeCard}</div>`;
+  if (!rows.length) { view().innerHTML = stateBox('empty', 'Nothing stands out right now', 'Try another house in the top bar, or check back after the next hourly update.'); return; }
+  view().innerHTML = `<div class="table-wrap"><table class="moves"><thead><tr><th scope="col">Move</th><th scope="col">What</th><th scope="col" class="hide-sm">How</th><th scope="col" class="r">Gold</th><th scope="col" class="hide-md"><span class="visually-hidden">Strength</span></th><th scope="col" class="hide-sm"><span class="visually-hidden">More</span></th></tr></thead><tbody>
+    ${rows.map(r => `<tr><th scope="row"><a class="move-link" href="#/${r.href}">${r.move}</a></th><td>${r.what}</td><td class="hide-sm moves__how">${r.how}</td><td class="r">${r.gold}<span class="item__sub">${r.unit}</span></td><td class="hide-md">${r.heat || ''}</td><td class="r hide-sm"><a class="move-more" href="#/${r.href}">See all</a></td></tr>`).join('')}
+    </tbody></table></div>`;
 }
 
 // ---------- character form (in the drawer) ----------
@@ -698,18 +698,23 @@ function openMe() {
   body.innerHTML = `<form class="detail me-form" id="me-form">
     <h2 id="drawer-title">Your character</h2>
     <p class="detail__meta">Saved in this browser only. It narrows crafting and farming to what you can do, and keeps farming out of enemy zones.</p>
-    <div class="me-grid">
+    <h3 class="me-head">Character</h3>
+    <div class="me-grid me-grid--3">
       <label class="field"><span class="field__label">Level</span><input class="input input--num" name="level" type="number" min="1" max="60" required value="${me.level || ''}"></label>
       <label class="field"><span class="field__label">Faction</span><select class="select" name="faction"><option value="">Not set</option><option value="alliance"${me.faction === 'alliance' ? ' selected' : ''}>Alliance</option><option value="horde"${me.faction === 'horde' ? ' selected' : ''}>Horde</option></select></label>
       <label class="field"><span class="field__label">Class</span><select class="select" name="cls">${opt(CLASSES, me.cls)}</select></label>
+    </div>
+    <h3 class="me-head">Professions</h3>
+    <p class="chart-note">Leave a skill blank and it counts as 5 per level (${Math.min(300, (me.level || 1) * 5)} at level ${me.level || 1}).</p>
+    <div class="me-grid me-grid--prof">
       <label class="field"><span class="field__label">First profession</span><select class="select" name="p1">${opt(PROFESSIONS, me.p1)}</select></label>
-      <label class="field"><span class="field__label">Its skill</span><input class="input input--num" name="s1" type="number" min="1" max="300" placeholder="guess" value="${me.s1 || ''}"></label>
+      <label class="field"><span class="field__label">Skill</span><input class="input input--num" name="s1" type="number" min="1" max="300" placeholder="blank" value="${me.s1 || ''}"></label>
       <label class="field"><span class="field__label">Second profession</span><select class="select" name="p2">${opt(PROFESSIONS, me.p2)}</select></label>
-      <label class="field"><span class="field__label">Its skill</span><input class="input input--num" name="s2" type="number" min="1" max="300" placeholder="guess" value="${me.s2 || ''}"></label>
+      <label class="field"><span class="field__label">Skill</span><input class="input input--num" name="s2" type="number" min="1" max="300" placeholder="blank" value="${me.s2 || ''}"></label>
       <label class="field"><span class="field__label">Cooking skill</span><input class="input input--num" name="cook" type="number" min="1" max="300" placeholder="none" value="${me.cook || ''}"></label>
       <label class="field"><span class="field__label">First Aid skill</span><input class="input input--num" name="aid" type="number" min="1" max="300" placeholder="none" value="${me.aid || ''}"></label>
     </div>
-    <p class="chart-note">Leave a skill blank and it's taken as 5 per level (145 at level 29). The site can't read your character from the game, so set it here.</p>
+    <p class="chart-note">The site can't read your character from the game, so set it here.</p>
     <div class="detail__actions"><button type="submit" class="btn btn--primary">Save</button>${S.me ? '<button type="button" class="btn btn--ghost" id="me-clear">Forget my character</button>' : ''}</div>
   </form>`;
   body.querySelector('input[name="level"]').focus();
@@ -730,10 +735,10 @@ const FLIP_NAME = { snipe: 'Under market', vendor: 'Under vendor', bid: 'Ending 
 const FLIP_SRC = { snipe: 'snipe', vendor: 'vendor', bid: 'bids', arb: 'arb' };
 function flipRows(data) {
   const out = [];
-  for (const d of groupRows((data.vendor || []).map(TABS.vendor.prep))) out.push({ type: 'vendor', src: d, i: d.i, v: d.v, h: d.h, q: d.q, cost: d.cost, unit: d.cost / d.q, sellEach: d.value / d.q, profit: d.profit, spd: null, t: d.t, conf: 3 });
-  for (const d of groupRows(data.snipe || [])) out.push({ type: 'snipe', src: d, i: d.i, v: d.v, h: d.h, q: d.q, cost: d.cost, unit: d.unit, sellEach: d.ref, profit: d.profit, spd: d.spd, t: d.t, conf: d.conf });
-  for (const d of data.bids || []) out.push({ type: 'bid', src: d, i: d.i, v: d.v, h: d.h, q: d.q, cost: d.next, unit: d.next / d.q, sellEach: d.ref, profit: d.profit, spd: d.spd, t: d.t, conf: d.conf });
-  for (const d of (data.arb || []).map(TABS.arb.prep)) out.push({ type: 'arb', src: d, i: d.i, v: d.v, h: d.from, to: d.to, q: d.q, cost: d.cost, unit: d.avg, sellEach: d.sell, profit: d.profit, spd: d.spd, conf: d.conf });
+  for (const d of groupRows((data.vendor || []).map(TABS.vendor.prep))) out.push({ type: 'vendor', src: d, i: d.i, v: d.v, h: d.h, q: d.q, cost: d.cost, unit: d.cost / d.q, sellEach: d.value / d.q, profit: d.profit, spd: null, t: d.t, conf: 3, disc: 1 - d.cost / d.value });
+  for (const d of groupRows(data.snipe || [])) out.push({ type: 'snipe', src: d, i: d.i, v: d.v, h: d.h, q: d.q, cost: d.cost, unit: d.unit, sellEach: d.ref, profit: d.profit, spd: d.spd, t: d.t, conf: d.conf, disc: d.disc });
+  for (const d of data.bids || []) out.push({ type: 'bid', src: d, i: d.i, v: d.v, h: d.h, q: d.q, cost: d.next, unit: d.next / d.q, sellEach: d.ref, profit: d.profit, spd: d.spd, t: d.t, conf: d.conf, disc: d.disc });
+  for (const d of (data.arb || []).map(TABS.arb.prep)) out.push({ type: 'arb', src: d, i: d.i, v: d.v, h: d.from, to: d.to, q: d.q, cost: d.cost, unit: d.avg, sellEach: d.sell, profit: d.profit, spd: d.spd, conf: d.conf, disc: d.disc });
   return out;
 }
 
@@ -953,12 +958,12 @@ async function renderDealTab() {
   filters.innerHTML = filterBar(tab, rows);
   rows = applyFilters(tab, rows);
   if (tab.filters.includes('group') && param('group') === '1') rows = groupRows(rows);
-  above = pickCard(tab, bestOf(tab, rows)) + above;
-
-  const sortKey = S.params.get('sort') || tab.sort.key;
+  // Best moves first by default: the tab's own score (profit weighed by how often it sells, kills recorded...).
+  const sortKey = S.params.get('sort') || (tab.pick ? 'best' : tab.sort.key);
   const dir = S.params.get('dir_') ? +S.params.get('dir_') : tab.sort.dir;
   const col = tab.columns.find(c => c.key === sortKey);
-  const val = col?.sortVal || (d => d[sortKey] ?? 0);
+  const val = sortKey === 'best' ? (d => tab.pick.score(d)) : col?.sortVal || (d => d[sortKey] ?? 0);
+  S.viewMax = Math.max(1, ...rows.map(d => d.value || 0));
   rows.sort((a, b) => { const x = val(a), y = val(b); return (typeof x === 'string' ? x.localeCompare(y) : x - y) * dir; });
   S.rows = rows;
 
@@ -967,7 +972,7 @@ async function renderDealTab() {
   const tally = tab.tally ? tab.tally(rows, data) : S.tab === 'movers'
     ? [['Items moved', rows.length.toLocaleString('en-US')]]
     : [['Deals', rows.length.toLocaleString('en-US')], ['Cost to buy them all', money(totalCost, 'money--big')], ['Profit if all resold', money(totalProfit, 'money--big')]];
-  setIntro(tab.title, tab.lead, tally);
+  setIntro(tab.headline ? tab.headline(rows) : tab.title, tab.lead, tally);
 
   view().setAttribute('aria-busy', 'false');
   if (!rows.length) {
@@ -984,8 +989,9 @@ async function renderDealTab() {
     const arrow = sorted ? `<svg class="arrow" viewBox="0 0 8 8" aria-hidden="true"><path d="${dir < 0 ? 'M0 2h8L4 7z' : 'M0 6h8L4 1z'}"/></svg>` : '';
     return `<th scope="col" class="${c.r ? 'r ' : ''}${c.cls || ''}"${sorted ? ` aria-sort="${dir < 0 ? 'descending' : 'ascending'}"` : ''}><button type="button" class="sort" data-sort="${c.key}">${c.label}${arrow}</button></th>`;
   }).join('') + '<th scope="col"><span class="visually-hidden">Actions</span></th>';
-  const body = shown.map(d => `<tr>${tab.columns.map(c => `<td class="${c.r ? 'r ' : ''}${c.cls || ''}">${c.render(d)}</td>`).join('')}<td class="r">${tab.noActions ? '' : rowActions(d.i)}</td></tr>`).join('');
-  view().innerHTML = `${above}<div class="table-wrap"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>
+  const bestFirst = sortKey === 'best';
+  const body = shown.map((d, n) => `<tr${bestFirst && n === 0 ? ' class="is-best"' : ''}>${tab.columns.map((c, k) => `<td class="${c.r ? 'r ' : ''}${c.cls || ''}">${c.render(d)}${bestFirst && n === 0 && k === 0 ? ' <span class="tag tag--strong">Best move</span>' : ''}</td>`).join('')}<td class="r">${tab.noActions ? '' : rowActions(d.i)}</td></tr>`).join('');
+  view().innerHTML = `${above}${bestFirst ? `<p class="table-note">${esc(tab.bestNote || 'Best moves first.')} Click a column to sort by it.</p>` : ''}<div class="table-wrap"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>
     <div class="more">${rows.length > shown.length ? `<span>Showing ${shown.length} of ${rows.length.toLocaleString('en-US')}</span><button type="button" class="btn btn--ghost" id="show-more">Show ${Math.min(PAGE, rows.length - shown.length)} more</button>` : `<span>All ${rows.length.toLocaleString('en-US')} shown</span>`}</div>`;
 }
 
