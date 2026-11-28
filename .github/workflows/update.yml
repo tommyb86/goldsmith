@@ -2,10 +2,10 @@ name: Update auction data and deploy
 
 on:
   schedule:
-    # Every 10 minutes: a cheap check of Blizzard's snapshot time. The full build and deploy only
+    # Four times an hour: a cheap check of Blizzard's snapshot time. The full build and deploy only
     # run when a new snapshot is out (about once an hour). GitHub runs schedules on a best-effort
-    # basis, so checking often also covers for late or skipped runs.
-    - cron: '*/10 * * * *'
+    # basis and drops the most at busy minutes (:00, :10...), so these sit on quiet ones.
+    - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
   push:
     branches: [main]
