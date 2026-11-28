@@ -52,15 +52,19 @@ const gatherSkill = l => l <= 20 ? Math.max(1, (l - 10) * 10) : l * 5;
 function canCraft(d) { const sk = myProfs()[d.p]; return sk != null && d.lvl > 0 && craftSkill(d.lvl) <= sk + 15; }
 function canFarm(d) {
   if (!S.me) return true;
-  if (!(d.lvl > 1) || d.lvl > (S.me.level || 60) + 5) return false; // level 1 means the API doesn't know
+  if (!(d.lvl > 1) || d.lvl > (S.me.level || 60) + LEVEL_SLACK) return false; // level 1 means the API doesn't know
   const prof = Object.keys(GATHER_PROF).find(p => GATHER_PROF[p] === d.g);
   if (!prof) return true; // cloth, meat and elementals drop for anyone
   const sk = myProfs()[prof];
   if (sk == null) return false;
   return d.g === 'ench' || gatherSkill(d.lvl || 0) <= sk + 10;
 }
-// At your level, whatever your professions (level 1 means the API doesn't know the item's level).
-const atMyLevel = d => !S.me || (d.lvl > 1 && d.lvl <= (S.me.level || 60) + 5);
+// Farming suggestions go at most this many levels above yours.
+const LEVEL_SLACK = 2;
+// Gathered by anyone: no herbalism, mining, skinning or enchanting needed (cloth, meat, elementals and other drops).
+const noProfNeeded = d => !Object.values(GATHER_PROF).includes(d.g);
+// At your level and needing no profession (level 1 means the API doesn't know the item's level).
+const atMyLevel = d => !S.me || (d.lvl > 1 && d.lvl <= (S.me.level || 60) + LEVEL_SLACK && noProfNeeded(d));
 // The gathering profession a material needs, if you don't have it.
 function missingProf(d) {
   const need = Object.keys(GATHER_PROF).find(p => GATHER_PROF[p] === d.g);
@@ -489,10 +493,10 @@ async function renderYou() {
   if (me) {
     // Skip whatever the 'for you' farm card already shows, so the two cards don't repeat.
     const shown = bestForTab('farm', deals).best?.i;
-    const rows = (deals.farm || []).map(TABS.farm.prep).filter(d => !d.crafted && d.g !== 'ench' && d.i !== shown && atMyLevel(d) && (S.faction === 'all' || house(d.h).faction === S.faction));
+    const rows = (deals.farm || []).map(TABS.farm.prep).filter(d => !d.crafted && d.i !== shown && atMyLevel(d) && (S.faction === 'all' || house(d.h).faction === S.faction));
     const best = bestOf(TABS.farm, rows);
     if (best) {
-      const card = pickCard({ ...TABS.farm, pick: { ...TABS.farm.pick, title: `Best thing to farm at level ${me.level}, any profession` } }, best,
+      const card = pickCard({ ...TABS.farm, pick: { ...TABS.farm.pick, title: `Best thing to farm at level ${me.level}, no profession needed` } }, best,
         { compact: true, link: '<a class="pick__link" href="#/farm?mine=0&lvl=1">Everything at my level</a>' });
       const at = cards.findIndex(c => c.includes('Best thing for you to farm'));
       cards.splice(at >= 0 ? at + 1 : cards.length, 0, card);
@@ -601,7 +605,7 @@ function filterBar(tab, rows) {
   if (has('mine')) parts.push(S.me
     ? `<label class="check"><input type="checkbox" data-p="mine" ${param('mine') === '1' ? 'checked' : ''}> ${tab.mineLabel} <span class="muted">(${esc(meLabel().toLowerCase())})</span></label>`
     : '<button type="button" class="btn btn--ghost" data-me>Set your character to filter this</button>');
-  if (has('lvl') && S.me) parts.push(`<label class="check"><input type="checkbox" data-p="lvl" ${param('lvl') === '1' ? 'checked' : ''}> At my level, any profession</label>`);
+  if (has('lvl') && S.me) parts.push(`<label class="check"><input type="checkbox" data-p="lvl" ${param('lvl') === '1' ? 'checked' : ''}> At my level, no profession needed</label>`);
   if (has('cd')) parts.push(`<label class="check"><input type="checkbox" data-p="cd" ${param('cd') === '1' ? 'checked' : ''}> Include daily cooldowns</label>`);
   if (has('quality')) parts.push(`<label class="field"><span class="field__label">Quality</span><select class="select" data-p="quality">
       <option value="">Any</option>${[1, 2, 3, 4].map(q => `<option value="${q}"${param('quality') === String(q) ? ' selected' : ''}>${QUALITY_NAME[q]} or better</option>`).join('')}</select></label>`);
