@@ -1,4 +1,5 @@
 // Goldsmith: reads the static JSON in ./data and renders the gold-making ledgers.
+import { WHERE, wowheadUrl } from './where.js';
 const DATA = './data';
 const PAGE = 100;
 const TIME_LEFT = ['under 30m', '30m to 2h', '2h to 8h', '8h to 24h'];
@@ -128,6 +129,8 @@ const spdCol = (cls = 'hide-md') => ({ key: 'spd', label: 'Sold a day', r: 1, re
 // UTC hour from the data -> this browser's local hour
 const localHour = h => ((Math.round(h - new Date().getTimezoneOffset() / 60) % 24) + 24) % 24;
 const fmtHour = h => new Date(2000, 0, 1, h).toLocaleTimeString(undefined, { hour: 'numeric' });
+const whereOf = id => WHERE[item(id).name.toLowerCase()] || '';
+const wowheadLink = (id, text = 'Where it drops, on Wowhead') => `<a class="ext-link" href="${wowheadUrl(id)}" target="_blank" rel="noopener">${text}</a>`;
 function pctText(f) { const p = Math.round(f * 100); return `${p > 0 ? '+' : p < 0 ? '−' : ''}${Math.abs(p)}%`; }
 function matsCell(d) {
   return `<details class="mats"><summary>${d.mats.length} material${d.mats.length === 1 ? '' : 's'}</summary><ul>${d.mats.map(([id, q, u, src]) =>
@@ -365,9 +368,9 @@ const TABS = {
     pick: {
       title: () => S.me ? 'Best thing for you to farm' : 'Best thing to farm',
       score: d => d.gpd ?? d.m * Math.min(d.n, 20) * 0.05,
-      say: d => d.gpd != null
+      say: d => (d.gpd != null
         ? `${esc(GATHER_NAME[d.g])}. About ${money(d.gpd)} of it changes hands a day ${where(d.h)}, at ${money(d.m)} each.${d.trend != null ? ` Price is ${pctText(d.trend)} on its week.` : ''}`
-        : `${esc(GATHER_NAME[d.g])}. Sells for ${money(d.m)} each ${where(d.h)}, with ${d.qty.toLocaleString('en-US')} listed.`,
+        : `${esc(GATHER_NAME[d.g])}. Sells for ${money(d.m)} each ${where(d.h)}, with ${d.qty.toLocaleString('en-US')} listed.`) + (whereOf(d.i) ? ` <span class="pick__where">Where: ${esc(whereOf(d.i))}.</span>` : ` ${wowheadLink(d.i)}.`),
       num: d => d.gpd != null ? ['Traded a day', money(d.gpd, 'money--big')] : ['Each', money(d.m, 'money--big')],
     },
     lead: 'Gathered materials ranked by how much gold changes hands for them each day. A high price with nothing selling is a trap; steady sellers are what pay for your time.',
@@ -387,6 +390,7 @@ const TABS = {
       { key: 'gpd', label: 'Gold traded a day', r: 1, render: d => d.gpd == null ? NOT_YET : money(d.gpd, 'money--profit'), sortVal: d => d.gpd ?? -1 },
       { key: 'value', label: 'Listed value', r: 1, render: d => money(d.value), cls: 'hide-md' },
       { key: 'trend', label: 'Week trend', r: 1, render: d => d.trend == null ? '<span class="muted">needs history</span>' : pctText(d.trend), sortVal: d => d.trend ?? -9, cls: 'hide-sm' },
+      { key: 'where', label: 'Where to farm', render: d => { const w = whereOf(d.i); return w ? `<span class="where-cell" title="${esc(w)}">${esc(w)}</span>` : wowheadLink(d.i, 'See Wowhead'); }, sortVal: d => whereOf(d.i), cls: 'hide-md' },
     ],
     tally: rows => {
       const gpd = rows.reduce((a, d) => a + (d.gpd || 0), 0);
@@ -749,6 +753,7 @@ function renderGuide() {
     <article><h2>Farming</h2><p>Herbs, ore, leather, cloth, meat, elemental and enchanting materials, ranked by gold traded a day: the going rate times units sold. The week trend compares today's price with the house's own 7-day typical price.</p></article>
     <article><h2>When to sell</h2><p>Sales are grouped by the hour they happened and by weekday, and each item's price is compared with its own week. Weekday patterns need two readings on every day, so they appear after about two weeks.</p></article>
     <article><h2>Top picks and your character</h2><p>Each tab leads with its single best move. Profit is weighed by how often the item sells, so a big margin on something nobody buys drops down the list.</p><p>Your level and professions (saved in your browser) narrow crafting and farming. Recipe skill isn't in Blizzard's API, so it's estimated from the item's level; expect it to be off by about 15 points either way.</p></article>
+    <article><h2>Where to farm</h2><p>Blizzard's API has no loot or gathering data, so the farming zones for the main herbs, ores, leather and cloth are written by hand from the classic game. WoW Forever has changed and added zones, so treat them as a start. Every item links to its WoW Forever page on Wowhead, which lists what drops it and where.</p></article>
     <article><h2>Rulesets</h2><p>WoW Forever has no realms. Each ruleset (PvP, Normal, RP, RP-PvP and Hardcore) has its own Alliance, Horde and Blackwater auction houses, and you can only trade within yours. Blizzard's API lists all 15 houses without saying which ruleset owns which; the mapping used here comes from the community and matches the listing counts (Hardcore isn't open yet, and its houses are empty).</p></article>
     <article><h2>Before you buy</h2><p>Data is up to an hour old, so the cheapest items may already be gone. Random-enchant gear (“of the Bear” and the like) is priced per enchant, but the enchant name isn't in the API, so check it in game.</p></article>
   </div>`;
@@ -781,7 +786,8 @@ async function openItem(id) {
   drawer.hidden = false;
   body.innerHTML = `<div class="detail"><div class="detail__head"><img src="${iconUrl(it.icon)}" alt="" width="56" height="56"><div><h2 id="drawer-title" class="q${it.q}">${esc(it.name)}</h2>
     <p class="detail__meta">${esc([QUALITY_NAME[it.q], it.sub || it.className, it.rl > 1 ? `requires level ${it.rl}` : ''].filter(Boolean).join(', '))}</p></div></div>
-    <div class="detail__actions">${it.sp ? `<span class="tag">Vendor pays ${moneyText(it.sp)}</span>` : '<span class="tag">No vendor price</span>'}${rowActions(id)}</div>
+    <div class="detail__actions">${it.sp ? `<span class="tag">Vendor pays ${moneyText(it.sp)}</span>` : '<span class="tag">No vendor price</span>'}${rowActions(id)}${wowheadLink(id)}</div>
+    ${whereOf(id) ? `<h3>Where to farm it</h3><p class="detail__where">${esc(whereOf(id))}.</p><p class="chart-note">Classic zones. WoW Forever has changed and added zones, so check Wowhead for the current drop and gather list.</p>` : ''}
     <div class="skeleton" aria-hidden="true"><div></div><div></div><div></div></div></div>`;
   drawer.querySelector('.drawer__panel').focus();
   try {

@@ -246,6 +246,13 @@ td.num, td.r { font-variant-numeric: tabular-nums; }
 .me-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-sm) var(--space-md); margin-top: var(--space-lg); }
 .me-grid .input--num { width: 100%; }
 
+.where-cell { display: inline-block; max-width: 30ch; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; color: var(--color-ink-2); font-size: var(--text-xs); }
+.ext-link { color: var(--color-accent); font-size: var(--text-sm); font-weight: 500; border-radius: 4px; }
+.ext-link:hover { text-decoration-thickness: 2px; }
+.ext-link:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.pick__where { color: var(--color-ink); }
+.detail__where { color: var(--color-ink-2); max-width: 60ch; }
+
 /* ---------- crafting materials ---------- */
 .mats summary { cursor: pointer; color: var(--color-ink-2); border-radius: 6px; list-style-position: inside; }
 .mats summary:hover { color: var(--color-ink); }
