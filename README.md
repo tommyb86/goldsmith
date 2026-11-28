@@ -35,7 +35,8 @@ than the others and one is empty. Which area is yours isn't in the API, so the s
 
 ## Hosting: GitHub Pages plus a scheduled GitHub Action
 
-There's no server. `.github/workflows/update.yml` runs hourly:
+There's no server. `.github/workflows/update.yml` checks every 10 minutes whether Blizzard has published a
+new snapshot (they do about once an hour), and only then:
 
 1. restores the item catalog, recipes, price and sales history and the previous snapshot's auction ids
    from the `data` branch,

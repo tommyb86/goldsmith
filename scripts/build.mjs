@@ -22,6 +22,8 @@ const RULESET_NAME = process.env.RULESET || 'PvP';
 const BUCKETS = 64;
 const t0 = Date.now();
 const log = (...a) => console.log(`[${((Date.now() - t0) / 1000).toFixed(1)}s]`, ...a);
+// Tell a GitHub Actions workflow whether this run produced a new build.
+const setOutput = (k, v) => { if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `${k}=${v}\n`); };
 
 const writeJson = (file, obj) => {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -52,9 +54,11 @@ async function main() {
   for (const f of Object.keys(byFaction)) byFaction[f].forEach((h, i) => { h.area = i + 1; });
 
   const snapshotTime = Math.floor(new Date(lastModified || Date.now()).getTime() / 1000);
-  const meta0 = readJson(path.join(OUT, 'meta.json'), null);
-  if (meta0?.snapshot === snapshotTime && !process.env.FORCE) {
+  // The last built snapshot lives in the store (persisted between CI runs on the data branch).
+  const last = readJson(path.join(STORE, 'last.json'), null) ?? readJson(path.join(OUT, 'meta.json'), null);
+  if (last?.snapshot === snapshotTime && !process.env.FORCE) {
     log(`snapshot ${new Date(snapshotTime * 1000).toISOString()} already built; nothing to do (set FORCE=1 to rebuild)`);
+    setOutput('built', 'false');
     return;
   }
 
@@ -223,6 +227,8 @@ async function main() {
     buckets: BUCKETS,
     areas: areasMeta,
   });
+  writeJson(path.join(STORE, 'last.json'), { snapshot: snapshotTime, builtAt: Math.floor(Date.now() / 1000) });
+  setOutput('built', 'true');
   log('done');
 }
 

@@ -2,7 +2,10 @@ name: Update auction data and deploy
 
 on:
   schedule:
-    - cron: '12 * * * *'   # hourly; Blizzard refreshes the auction snapshot about once an hour
+    # Every 10 minutes: a cheap check of Blizzard's snapshot time. The full build and deploy only
+    # run when a new snapshot is out (about once an hour). GitHub runs schedules on a best-effort
+    # basis, so checking often also covers for late or skipped runs.
+    - cron: '*/10 * * * *'
   workflow_dispatch:
   push:
     branches: [main]
@@ -20,10 +23,12 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      built: ${{ steps.build.outputs.built }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
 
@@ -35,17 +40,20 @@ jobs:
           fi
           ls -la store
 
-      - name: Fetch auction houses and find bargains
+      - name: Fetch auction houses and find bargains (if there's a new snapshot)
+        id: build
         env:
           BLIZZARD_CLIENT_ID: ${{ secrets.BLIZZARD_CLIENT_ID }}
           BLIZZARD_CLIENT_SECRET: ${{ secrets.BLIZZARD_CLIENT_SECRET }}
           BLIZZARD_TOKEN: ${{ secrets.BLIZZARD_TOKEN }}   # optional fallback; expires after ~24h
           REGION: us
           RULESET: PvP
-          FORCE: '1'
+          # Pushes and manual runs rebuild the site even when the snapshot hasn't changed.
+          FORCE: ${{ github.event_name != 'schedule' && '1' || '' }}
         run: node scripts/build.mjs
 
       - name: Save catalog and history to the data branch
+        if: steps.build.outputs.built == 'true'
         run: |
           cd store
           git init -q
@@ -56,17 +64,20 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/configure-pages@v6
+        if: steps.build.outputs.built == 'true'
+      - uses: actions/upload-pages-artifact@v5
+        if: steps.build.outputs.built == 'true'
         with:
           path: site
 
   deploy:
     needs: build
+    if: needs.build.outputs.built == 'true'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
