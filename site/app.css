@@ -25,6 +25,8 @@
   --gutter: 32px;
 }
 
+/* Phones: no double-tap zoom, no text inflation on rotate (the page is locked to the screen width). */
+html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body { min-height: 100dvh; display: flex; flex-direction: column; }
 .main { flex: 1; padding-block: var(--space-xl) var(--space-2xl); }
 
