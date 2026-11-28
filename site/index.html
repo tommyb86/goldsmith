@@ -43,23 +43,16 @@
     </div>
   </div>
   <nav class="container tabs" aria-label="Ways to make gold" id="tabs">
-    <a href="#/you" data-tab="you">For you</a>
+    <a href="#/you" data-tab="you">Home</a>
     <a href="#/craft" data-tab="craft">Craft</a>
-    <a href="#/farm" data-tab="farm">Farm</a>
-    <a href="#/mobs" data-tab="mobs">Mobs</a>
-    <a href="#/loot" data-tab="loot">Loot finder</a>
-    <a href="#/snipe" data-tab="snipe">Snipes</a>
-    <a href="#/vendor" data-tab="vendor">Vendor flips</a>
-    <a href="#/arb" data-tab="arb">Faction flips</a>
-    <a href="#/bids" data-tab="bids">Bids</a>
-    <a href="#/movers" data-tab="movers">Price moves</a>
-    <a href="#/when" data-tab="when">Timing</a>
-    <a href="#/watch" data-tab="watch">Watchlist</a>
-    <a href="#/guide" data-tab="guide">Guide</a>
+    <a href="#/mobs" data-tab="farm">Farm</a>
+    <a href="#/flip" data-tab="flip">Flip</a>
+    <a href="#/sell" data-tab="sell">Sell</a>
   </nav>
 </header>
 
 <main id="main" class="container main">
+  <nav class="subnav" id="subnav" aria-label="Views" hidden></nav>
   <section class="intro" id="intro" aria-live="polite">
     <div class="intro__text">
       <h1 id="tab-title">Gold making for WoW Forever</h1>
@@ -89,6 +82,7 @@
 
 <footer class="container footer">
   <p id="freshness">Waiting for data.</p>
+  <p><a href="#/guide">How it works</a></p>
   <p>Goldsmith: prices from Blizzard’s auction house API for WoW Forever, updated about once an hour. Drop data from <a href="https://github.com/valcheffnet/DropTables" target="_blank" rel="noopener">Drop Tables contributors</a>, CC BY-SA 4.0. Not affiliated with Blizzard Entertainment.</p>
 </footer>
 

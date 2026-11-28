@@ -70,9 +70,23 @@ function missingProf(d) {
   const need = Object.keys(GATHER_PROF).find(p => GATHER_PROF[p] === d.g);
   return need && !(need in myProfs()) ? need : '';
 }
+// Your side: from your character, else the house picked in the top bar.
+const myFaction = () => S.me?.faction || (['alliance', 'horde'].includes(S.faction) ? S.faction : '');
+// Faction home zones (as in the classic game); everything else counts as contested.
+const ZONE_SIDE = {};
+for (const z of ['Elwynn Forest', 'Westfall', 'Redridge Mountains', 'Duskwood', 'Dun Morogh', 'Loch Modan', 'Wetlands', 'Teldrassil', 'Darkshore', 'Stormwind City', 'Ironforge', 'Darnassus']) ZONE_SIDE[z] = 'alliance';
+for (const z of ['Durotar', 'Mulgore', 'The Barrens', 'Tirisfal Glades', 'Silverpine Forest', 'Orgrimmar', 'Thunder Bluff', 'Undercity']) ZONE_SIDE[z] = 'horde';
+const isEnemyZone = z => { const side = ZONE_SIDE[z]; const me = myFaction(); return !!(side && me && side !== me); };
+// With a faction set, 'All' in the top bar means the houses you can use.
+function updateAllLabel() {
+  const b = document.querySelector('#faction [data-f="all"]');
+  if (!b) return;
+  b.textContent = S.me?.faction ? 'Yours' : 'All';
+  b.title = S.me?.faction ? `${FACTION_NAME[S.me.faction]} and Blackwater houses` : 'Every house';
+}
 function meLabel() {
   const me = S.me; if (!me) return 'Your character';
-  return `Level ${me.level}${me.cls ? ' ' + me.cls.toLowerCase() : ''}`;
+  return `Level ${me.level}${me.faction ? ' ' + FACTION_NAME[me.faction] : ''}${me.cls ? ' ' + me.cls.toLowerCase() : ''}`;
 }
 
 // ---------- formatting ----------
@@ -175,7 +189,7 @@ const where = id => `on ${FACTION_NAME[house(id).faction]}`;
 const hasSkinning = () => 'Skinning' in myProfs();
 const mobValue = d => d.ev + (hasSkinning() ? d.skin : 0);
 const mobLevel = d => d.lo == null ? 'level unknown' : d.lo === d.hi ? `level ${d.lo}` : `level ${d.lo} to ${d.hi}`;
-const mobWhere = d => d.z ? `${esc(d.z)}${d.x != null ? ` around ${d.x}, ${d.y}` : ''}` : '<span class="muted">unknown</span>';
+const mobWhere = d => d.z ? `${esc(d.z)}${d.x != null ? ` around ${d.x}, ${d.y}` : ''}${isEnemyZone(d.z) ? ` <span class="tag tag--warn">${FACTION_NAME[ZONE_SIDE[d.z]]} zone</span>` : ''}` : '<span class="muted">unknown</span>';
 // Fewer recorded kills, less trust: full weight from 50 kills.
 const mobTrust = d => Math.sqrt(Math.min(1, d.k / 50));
 // Mobs from 5 levels under to 2 over the level you set.
@@ -202,8 +216,8 @@ function sourcesFor(all, id) {
   if (!map) return [];
   const L = S.me?.level;
   const rows = (all?.[id] || []).map(([npc, chance, per, skin]) => ({ m: map.get(npc), chance, per, skin })).filter(r => r.m);
-  const fit = r => r.m.lo != null && (!L || nearLevel(r.m, L));
-  return rows.sort((a, b) => (fit(b) - fit(a)) || (b.chance - a.chance));
+  const fit = r => r.m.lo != null && (!L || nearLevel(r.m, L)) && !isEnemyZone(r.m.z);
+  return rows.sort((a, b) => (fit(b) - fit(a)) || (isEnemyZone(a.m.z) - isEnemyZone(b.m.z)) || (b.chance - a.chance));
 }
 const mobLink = m => `<button type="button" class="mob-link" data-mob="${m.n}">${esc(m.name)}</button>`;
 const sourceText = r => `${esc(r.m.name)}${r.m.lo != null ? ` (${r.m.lo === r.m.hi ? r.m.lo : `${r.m.lo} to ${r.m.hi}`})` : ''}${r.m.z ? `, ${esc(r.m.z)}` : ''}`;
@@ -409,7 +423,9 @@ const TABS = {
       num: d => ['Profit each craft', money(d.profit, 'money--big')],
     },
     lead: 'Every recipe priced on each house: materials at the cheapest of the auction house, a vendor, or crafting them yourself, against what the result sells for after the cut. Check the sold-a-day column before making a stack of anything.',
-    filters: ['q', 'mine', 'minProfit', 'prof', 'minSpd', 'cd', 'quality'],
+    filters: ['mine', 'prof', 'minProfit'],
+    more: ['q', 'minSpd', 'cd', 'quality'],
+    exportable: true,
     get defaults() { return { minProfit: 1, prof: '', cd: '1', mine: S.me ? '1' : '0' }; },
     mineLabel: 'Only what I can make',
     sort: { key: 'profit', dir: -1 },
@@ -430,7 +446,7 @@ const TABS = {
     exportNames: rows => rows.slice(0, 40).flatMap(d => d.mats.filter(m => m[3] === 0).map(m => item(m[0]).name)),
   },
   farm: {
-    title: 'What to farm',
+    title: 'Gathering',
     pick: {
       title: () => S.me ? 'Best thing for you to farm' : 'Best thing to farm',
       score: d => d.gpd ?? d.m * Math.min(d.n, 20) * 0.05,
@@ -441,7 +457,8 @@ const TABS = {
     },
     lead: 'Gathered materials ranked by how much gold changes hands for them each day. A high price with nothing selling is a trap; steady sellers are what pay for your time.',
     needs: loadSources,
-    filters: ['q', 'mine', 'lvl', 'gather', 'raw', 'minSpd'],
+    filters: ['mine', 'gather'],
+    more: ['q', 'lvl', 'raw', 'minSpd'],
     get defaults() { return { gather: '', raw: '1', mine: S.me ? '1' : '0', lvl: '0' }; },
     mineLabel: 'Only what I can gather',
     get sort() { return { key: (S.meta?.salesHours || 0) >= 6 ? 'gpd' : 'value', dir: -1 }; },
@@ -465,18 +482,19 @@ const TABS = {
     },
   },
   mobs: {
-    title: 'Mobs worth killing',
+    title: 'Mobs worth farming',
     lead: 'Steady gold per kill from real WoW Forever loot that players record with the Drop Tables addon: coins plus every drop of 1% or more at its price on your ruleset (gear at 60%, since it sells slowly). Rarer drops are a bonus, shown apart. Skinning adds its share if your character has it.',
     source: 'mobs',
     rowsOf: data => data.mobs,
     noActions: true,
-    filters: ['q', 'mlvl', 'zone', 'minKills', 'kph'],
-    get defaults() { return { mlvl: S.me?.level ? String(S.me.level) : '', zone: '', minKills: '15', kph: String(kph()) }; },
+    filters: ['mlvl', 'zone'],
+    more: ['q', 'minKills', 'kph', 'enemy'],
+    get defaults() { return { mlvl: S.me?.level ? String(S.me.level) : '', zone: '', minKills: '15', kph: String(kph()), enemy: '0' }; },
     sort: { key: 'value', dir: -1 },
     houseOf: () => [],
     textOf: d => `${d.name} ${d.z}`,
     prep: d => ({ ...d, value: mobValue(d) }),
-    filter: (d, p) => nearLevel(d, +p.get('mlvl') || 0) && (!p.get('zone') || d.z === p.get('zone')) && d.k >= (+p.get('minKills') || 0),
+    filter: (d, p) => nearLevel(d, +p.get('mlvl') || 0) && (!p.get('zone') || d.z === p.get('zone')) && d.k >= (+p.get('minKills') || 0) && (p.get('enemy') === '1' || !isEnemyZone(d.z)),
     pick: {
       title: () => S.me ? `Best mob to kill at level ${S.me.level}` : 'Best mob to kill',
       head: d => ({ name: d.name, icon: item(d.drops[0]?.[0]).icon, mob: d.n }),
@@ -499,14 +517,73 @@ const TABS = {
     tally: rows => [['Mobs', rows.length.toLocaleString('en-US')], ['Best per kill', money(Math.max(0, ...rows.map(d => d.value)), 'money--big')]],
     empty: () => ['No mobs match', 'Widen the level, pick any zone, or lower the minimum recorded kills.'],
   },
+  flip: {
+    title: 'Flip: buy low, sell higher',
+    lead: 'Everything on the auction house you can buy and sell for more: listings under the going rate, under what a vendor pays, cheap bids about to end, and price gaps between houses. Profit is after the house cut.',
+    rowsOf: data => flipRows(data),
+    filters: ['type', 'minProfit'],
+    more: ['q', 'minSpd', 'conf', 'quality', 'cls'],
+    defaults: { type: 'all', minProfit: '', conf: '2' },
+    exportable: true,
+    sort: { key: 'profit', dir: -1 },
+    houseOf: d => d.type === 'arb' ? [d.h, d.to] : [d.h],
+    filter: (d, p) => (p.get('type') === 'all' || d.type === p.get('type')) && (d.conf || 2) >= +(p.get('conf') || 1),
+    pick: {
+      title: 'Best flip right now',
+      score: d => d.type === 'vendor' ? d.profit : d.profit * liq(d.spd) * ((d.conf || 2) >= 2 ? 1 : 0.6),
+      say: d => `${FLIP_NAME[d.type]}. ${TABS[FLIP_SRC[d.type]].pick.say(d.src)}`,
+      num: d => ['Profit', money(d.profit, 'money--big')],
+    },
+    columns: [
+      { key: 'name', label: 'Item', render: d => itemCell(d.i, d.v), sortVal: d => item(d.i).name },
+      { key: 'type', label: 'Type', render: d => `<span class="tag">${FLIP_NAME[d.type]}</span>`, cls: 'hide-sm' },
+      { key: 'unit', label: 'Buy', r: 1, render: d => `${money(d.unit)} <span class="muted">${FACTION_NAME[house(d.h).faction]}</span>${d.type === 'bid' ? ' <span class="tag">bid</span>' : ''}` },
+      { key: 'sellEach', label: 'Sell', r: 1, render: d => `${money(d.sellEach)} <span class="muted">${d.type === 'vendor' ? 'vendor' : d.type === 'arb' ? FACTION_NAME[house(d.to).faction] : 'relist'}</span>`, cls: 'hide-sm' },
+      { key: 'q', label: 'Qty', r: 1, render: d => d.q.toLocaleString('en-US'), cls: 'hide-md' },
+      { key: 'profit', label: 'Profit', r: 1, render: d => money(d.profit, 'money--profit') },
+      spdCol(),
+      { key: 't', label: 'Time left', render: d => TIME_LEFT[d.t] || '', cls: 'hide-md' },
+    ],
+    tally: rows => [['Flips', rows.length.toLocaleString('en-US')], ['Cost to buy them all', money(rows.reduce((a, d) => a + d.cost, 0), 'money--big')], ['Profit if all resold', money(rows.reduce((a, d) => a + d.profit, 0), 'money--big')]],
+  },
+  sell: {
+    title: 'Sell now',
+    lead: 'Items selling well above their usual price on a house in your ruleset. If you hold any, this is the time to list them.',
+    // Selling high, not just priced high: several listings, a believable rise, and sales when they're measured.
+    rowsOf: data => (data.movers || []).filter(d => d.change > 0 && d.change <= 3 && d.n >= 5 && (d.spd == null || d.spd > 0)),
+    filters: [],
+    more: ['q', 'minSpd', 'quality', 'cls'],
+    defaults: {},
+    sort: { key: 'gain', dir: -1 },
+    prep: d => ({ ...d, gain: d.now - d.usual }),
+    pick: {
+      title: 'Best thing to sell now',
+      score: d => (d.now - d.usual) * liq(d.spd),
+      say: d => `Now ${money(d.now)} ${where(d.h)}, usually ${money(d.usual)}. If you hold any, list them before the price settles.`,
+      num: d => ['Above usual', pctText(d.change)],
+    },
+    columns: [
+      { key: 'name', label: 'Item', render: d => itemCell(d.i), sortVal: d => item(d.i).name },
+      { key: 'h', label: 'House', render: d => houseTag(d.h), cls: 'hide-sm' },
+      { key: 'usual', label: 'Usually', r: 1, render: d => money(d.usual), cls: 'hide-sm' },
+      { key: 'now', label: 'Now', r: 1, render: d => money(d.now) },
+      { key: 'gain', label: 'Above usual', r: 1, render: d => pctText(d.change), sortVal: d => d.now - d.usual },
+      spdCol(),
+    ],
+    tally: rows => [['Items above usual', rows.length.toLocaleString('en-US')]],
+    empty: () => (S.meta.historySnapshots || 0) < 12
+      ? ['Not enough history yet', `This compares today's prices with the last seven days. The site has ${S.meta.historySnapshots} snapshots so far; it fills in after about half a day.`]
+      : ['Nothing is selling above usual', 'No item on your ruleset is well above its usual price right now.'],
+  },
   loot: {
     title: 'Loot finder',
     lead: 'Every item mobs drop, with the best mob to farm it: of the mobs that drop it, the one worth the most gold an hour overall. Search finds mobs too. Narrow it by level, zone, recorded kills and chance.',
     source: 'mobs',
     needs: loadSources,
     rowsOf: data => lootRows(data),
-    filters: ['q', 'mlvl', 'zone', 'minKills', 'minChance', 'kph'],
-    get defaults() { return { mlvl: S.me?.level ? String(S.me.level) : '', zone: '', minKills: '10', minChance: '', kph: String(kph()) }; },
+    filters: ['q', 'mlvl'],
+    more: ['zone', 'minKills', 'minChance', 'kph', 'enemy'],
+    get defaults() { return { mlvl: S.me?.level ? String(S.me.level) : '', zone: '', minKills: '10', minChance: '', kph: String(kph()), enemy: '0' }; },
     sort: { key: 'gph', dir: -1 },
     houseOf: () => [],
     textOf: d => `${item(d.i).name} ${d.m.name}`,
@@ -539,7 +616,8 @@ const TABS = {
     },
     lead: 'When buyers in your ruleset are on, and which items fetch more on certain days. Hours are in your local time; days follow US Eastern time.',
     source: 'timing',
-    filters: ['q', 'minSpd'],
+    filters: ['q'],
+    more: ['minSpd'],
     defaults: {},
     sort: { key: 'profit', dir: -1 },
     houseOf: () => [],
@@ -581,60 +659,33 @@ function busiestWindow(hours) {
 async function renderYou() {
   $('#filters').hidden = true;
   const me = S.me;
-  setIntro(me ? `Gold for your level ${me.level}${me.cls ? ' ' + me.cls.toLowerCase() : ''}` : 'Where the gold is right now',
-    me ? 'The single best move on each tab, filtered to what you can craft and gather. Open a tab for the full list.' : 'The single best move on each tab. Tell the site about your character and crafting and farming narrow to what you can actually do.');
+  setIntro(me ? `Gold for your ${esc(meLabel().toLowerCase())}` : 'Where the gold is right now',
+    me ? 'The best move in each section, fitted to your character. Open a section for the full list.' : 'The best move in each section. Set your character and farming and crafting narrow to what you can do, on your side of the map.');
   loading();
-  let deals, timing;
-  try { [deals, timing] = await Promise.all([areaFile('deals'), areaFile('timing').catch(() => null)]); } catch (e) { return showError(e); }
+  let deals, timing, mobData;
+  try { [deals, timing, mobData] = await Promise.all([areaFile('deals'), areaFile('timing').catch(() => null), areaFile('mobs').catch(() => null)]); } catch (e) { return showError(e); }
   const cards = [];
-  const order = me ? ['craft', 'farm', 'snipe', 'vendor', 'arb', 'bids', 'movers'] : ['vendor', 'snipe', 'craft', 'farm', 'arb', 'bids', 'movers'];
-  let total = 0;
-  for (const key of order) {
-    const { best, n } = bestForTab(key, deals);
-    if (!best) continue;
-    total += best.profit || 0;
-    cards.push(pickCard(TABS[key], best, { compact: true, link: `<a class="pick__link" href="#/${key}">See all ${n.toLocaleString('en-US')} on ${esc(document.querySelector(`#tabs a[data-tab="${key}"]`)?.textContent.replace(/\d.*$/, '').trim() || key)}</a>` }));
-  }
-  // per gathering profession you have: the best material of that kind
-  if (me) {
-    for (const [prof, g] of Object.entries(GATHER_PROF)) {
-      if (!(prof in myProfs()) || g === 'ench') continue;
-      const rows = (deals.farm || []).map(TABS.farm.prep).filter(d => d.g === g && !d.crafted && canFarm(d) && (S.faction === 'all' || house(d.h).faction === S.faction));
-      const best = bestOf(TABS.farm, rows);
-      if (best) cards.push(pickCard({ ...TABS.farm, pick: { ...TABS.farm.pick, title: `Best ${prof.toLowerCase()} material for you` } }, best, { compact: true, link: `<a class="pick__link" href="#/farm?gather=${g}">All ${esc(GATHER_NAME[g].toLowerCase())}</a>` }));
-    }
-  }
-  if (me) {
-    // Skip whatever the 'for you' farm card already shows, so the two cards don't repeat.
-    const shown = bestForTab('farm', deals).best?.i;
-    const rows = (deals.farm || []).map(TABS.farm.prep).filter(d => !d.crafted && d.i !== shown && atMyLevel(d) && (S.faction === 'all' || house(d.h).faction === S.faction));
-    const best = bestOf(TABS.farm, rows);
-    if (best) {
-      const card = pickCard({ ...TABS.farm, pick: { ...TABS.farm.pick, title: `Best thing to farm at level ${me.level}, no profession needed` } }, best,
-        { compact: true, link: '<a class="pick__link" href="#/farm?mine=0&lvl=1">Everything at my level</a>' });
-      const at = cards.findIndex(c => c.includes('Best thing for you to farm'));
-      cards.splice(at >= 0 ? at + 1 : cards.length, 0, card);
-    }
-  }
-  try {
-    const mobData = await areaFile('mobs');
+  const link = (href, text) => `<a class="pick__link" href="#/${href}">${text}</a>`;
+  // 1. farm: the best mob for your level and side (no profession needed)
+  if (mobData) {
     const saved = S.params; S.params = new URLSearchParams();
     let best = null;
     try { best = bestOf(TABS.mobs, applyFilters(TABS.mobs, mobData.mobs.map(TABS.mobs.prep))); } finally { S.params = saved; }
-    if (best) {
-      const card = pickCard(TABS.mobs, best, { compact: true, link: '<a class="pick__link" href="#/mobs">All mobs</a>' });
-      const at = cards.findIndex(c => c.includes('no profession needed'));
-      cards.splice(at >= 0 ? at + 1 : Math.min(2, cards.length), 0, card);
-    }
-  } catch { /* no mob data for this ruleset */ }
+    if (best) cards.push(pickCard({ ...TABS.mobs, pick: { ...TABS.mobs.pick, title: me ? `Best thing to farm at level ${me.level}` : 'Best thing to farm' } }, best, { compact: true, link: link('mobs', 'All mobs') }));
+  }
+  // 2. craft, 3. flip, 4. sell now
+  for (const [key, href, text] of [['craft', 'craft', 'All crafts'], ['flip', 'flip', 'All flips'], ['sell', 'sell', 'Everything selling high']]) {
+    const { best, n } = bestForTab(key, deals);
+    if (best) cards.push(pickCard(TABS[key], best, { compact: true, link: link(href, `${text} (${n.toLocaleString('en-US')})`) }));
+  }
   const peak = timing ? busiestWindow(timing.hours) : null;
   const meCard = me
-    ? `<section class="panel me-card"><h2>${esc(meLabel())}</h2><p>${Object.entries(myProfs()).map(([p, sk]) => `${esc(p)} ${sk}`).join(', ') || 'No professions set'}. Skills left blank count as 5 per level.</p><button type="button" class="btn btn--ghost" data-me>Edit character</button></section>`
-    : `<section class="panel me-card"><h2>Set your character</h2><p>Your level and professions narrow crafting and farming to what you can do.</p><button type="button" class="btn btn--primary" data-me>Set your character</button></section>`;
-  const timeCard = `<section class="panel me-card"><h2>When to post</h2><p>${peak != null ? `Buyers on your ruleset spend the most from ${fmtHour(peak)} to ${fmtHour((peak + 3) % 24)} your time. List just before then.` : 'Needs a few hours of sales data; check back later today.'}</p><a class="btn btn--ghost" href="#/when">When to sell</a></section>`;
-  setIntro($('#tab-title').textContent, $('#tab-lead').textContent, [['Top picks', cards.length], ['Their combined profit', money(total, 'money--big')]]);
+    ? `<section class="panel me-card"><h2>${esc(meLabel())}</h2><p>${Object.entries(myProfs()).map(([p, sk]) => `${esc(p)} ${sk}`).join(', ') || 'No professions set'}.${me.faction ? '' : ' Set your faction to keep farming out of enemy zones.'}</p><button type="button" class="btn btn--ghost" data-me>Edit character</button></section>`
+    : `<section class="panel me-card"><h2>Set your character</h2><p>Level, faction and professions fit every suggestion to what you can do.</p><button type="button" class="btn btn--primary" data-me>Set your character</button></section>`;
+  const timeCard = `<section class="panel me-card"><h2>When to post</h2><p>${peak != null ? `Buyers on your ruleset spend the most from ${fmtHour(peak)} to ${fmtHour((peak + 3) % 24)} your time. List just before then.` : 'Needs a few hours of sales data; check back later today.'}</p><a class="btn btn--ghost" href="#/when">Timing</a></section>`;
+  setIntro($('#tab-title').textContent, $('#tab-lead').textContent);
   view().setAttribute('aria-busy', 'false');
-  view().innerHTML = `<div class="you-side">${meCard}${timeCard}</div><div class="picks">${cards.join('') || stateBox('empty', 'Nothing stands out right now', 'Try another faction, or check back after the next hourly update.')}</div>`;
+  view().innerHTML = `<div class="picks">${cards.join('') || stateBox('empty', 'Nothing stands out right now', 'Try another faction, or check back after the next hourly update.')}</div><div class="you-side">${meCard}${timeCard}</div>`;
 }
 
 // ---------- character form (in the drawer) ----------
@@ -646,9 +697,10 @@ function openMe() {
   const opt = (list, v) => '<option value="">None</option>' + list.map(x => `<option${x === v ? ' selected' : ''}>${x}</option>`).join('');
   body.innerHTML = `<form class="detail me-form" id="me-form">
     <h2 id="drawer-title">Your character</h2>
-    <p class="detail__meta">Saved in this browser only. It narrows crafting and farming to what you can do.</p>
+    <p class="detail__meta">Saved in this browser only. It narrows crafting and farming to what you can do, and keeps farming out of enemy zones.</p>
     <div class="me-grid">
       <label class="field"><span class="field__label">Level</span><input class="input input--num" name="level" type="number" min="1" max="60" required value="${me.level || ''}"></label>
+      <label class="field"><span class="field__label">Faction</span><select class="select" name="faction"><option value="">Not set</option><option value="alliance"${me.faction === 'alliance' ? ' selected' : ''}>Alliance</option><option value="horde"${me.faction === 'horde' ? ' selected' : ''}>Horde</option></select></label>
       <label class="field"><span class="field__label">Class</span><select class="select" name="cls">${opt(CLASSES, me.cls)}</select></label>
       <label class="field"><span class="field__label">First profession</span><select class="select" name="p1">${opt(PROFESSIONS, me.p1)}</select></label>
       <label class="field"><span class="field__label">Its skill</span><input class="input input--num" name="s1" type="number" min="1" max="300" placeholder="guess" value="${me.s1 || ''}"></label>
@@ -665,13 +717,26 @@ function openMe() {
 function saveMe(form) {
   const f = new FormData(form);
   const num = k => { const v = parseInt(f.get(k), 10); return v > 0 ? v : null; };
-  S.me = { level: Math.min(60, num('level') || 1), cls: f.get('cls') || '', p1: f.get('p1') || '', s1: num('s1'), p2: f.get('p2') || '', s2: num('s2'), cook: num('cook'), aid: num('aid') };
+  S.me = { level: Math.min(60, num('level') || 1), faction: f.get('faction') || '', cls: f.get('cls') || '', p1: f.get('p1') || '', s1: num('s1'), p2: f.get('p2') || '', s2: num('s2'), cook: num('cook'), aid: num('aid') };
   store.set('bh.me', S.me);
   $('#me-btn').textContent = meLabel();
+  updateAllLabel();
   closeItem(); toast('Saved your character'); render();
 }
 
 // Loot finder rows: for every dropped item, the best mob (by gold an hour) among those passing the filters.
+// ---------- Flip: the four kinds of flip in one list ----------
+const FLIP_NAME = { snipe: 'Under market', vendor: 'Under vendor', bid: 'Ending bid', arb: 'Between houses' };
+const FLIP_SRC = { snipe: 'snipe', vendor: 'vendor', bid: 'bids', arb: 'arb' };
+function flipRows(data) {
+  const out = [];
+  for (const d of groupRows((data.vendor || []).map(TABS.vendor.prep))) out.push({ type: 'vendor', src: d, i: d.i, v: d.v, h: d.h, q: d.q, cost: d.cost, unit: d.cost / d.q, sellEach: d.value / d.q, profit: d.profit, spd: null, t: d.t, conf: 3 });
+  for (const d of groupRows(data.snipe || [])) out.push({ type: 'snipe', src: d, i: d.i, v: d.v, h: d.h, q: d.q, cost: d.cost, unit: d.unit, sellEach: d.ref, profit: d.profit, spd: d.spd, t: d.t, conf: d.conf });
+  for (const d of data.bids || []) out.push({ type: 'bid', src: d, i: d.i, v: d.v, h: d.h, q: d.q, cost: d.next, unit: d.next / d.q, sellEach: d.ref, profit: d.profit, spd: d.spd, t: d.t, conf: d.conf });
+  for (const d of (data.arb || []).map(TABS.arb.prep)) out.push({ type: 'arb', src: d, i: d.i, v: d.v, h: d.from, to: d.to, q: d.q, cost: d.cost, unit: d.avg, sellEach: d.sell, profit: d.profit, spd: d.spd, conf: d.conf });
+  return out;
+}
+
 function lootRows(data) {
   const all = S.sourcesNow || {};
   const map = S.mobMapNow || new Map(data.mobs.map(m => [m.n, m]));
@@ -684,6 +749,7 @@ function lootRows(data) {
     for (const [npc, chance, per, skin] of rows) {
       const m = map.get(npc);
       if (!m || !nearLevel(m, L) || (zone && m.z !== zone) || m.k < minK || (!skin && chance < minC)) continue;
+      if (param('enemy', t) !== '1' && isEnemyZone(m.z)) continue;
       if (skin && !hasSkinning() && S.me) continue;
       const v = mobValue(m);
       if (!best || v > best.v) best = { m, chance, per, skin, v };
@@ -754,10 +820,26 @@ function whenCharts(t) {
 }
 
 // ---------- URL state ----------
+// Five sections; Farm and Sell have views of their own.
+const SECTION_OF = { you: 'you', craft: 'craft', mobs: 'farm', farm: 'farm', loot: 'farm', flip: 'flip', sell: 'sell', when: 'sell', watch: 'sell' };
+const SUBVIEWS = {
+  farm: [['mobs', 'Mobs'], ['farm', 'Gathering'], ['loot', 'Find an item']],
+  sell: [['sell', 'Sell now'], ['when', 'Timing'], ['watch', 'Watchlist']],
+};
+// Old links keep working.
+const OLD_LINKS = { snipe: ['flip', 'snipe'], vendor: ['flip', 'vendor'], bids: ['flip', 'bid'], arb: ['flip', 'arb'], movers: ['sell'] };
 function readHash() {
   const [path, qs] = location.hash.replace(/^#\/?/, '').split('?');
   S.tab = path || 'you';
   S.params = new URLSearchParams(qs || '');
+  const old = OLD_LINKS[S.tab];
+  if (old) { S.tab = old[0]; if (old[1]) S.params.set('type', old[1]); writeHash(); }
+}
+function renderSubnav() {
+  const nav = $('#subnav');
+  const views = SUBVIEWS[SECTION_OF[S.tab]];
+  nav.hidden = !views;
+  nav.innerHTML = views ? views.map(([key, label]) => `<a href="#/${key}"${key === S.tab ? ' aria-current="page"' : ''}>${label}</a>`).join('') : '';
 }
 function writeHash(replace = true) {
   const qs = S.params.toString();
@@ -767,55 +849,45 @@ function writeHash(replace = true) {
 const param = (k, tab = TABS[S.tab]) => S.params.get(k) ?? tab?.defaults?.[k] ?? '';
 
 // ---------- filters ----------
+function filterField(k, tab, rows) {
+  const sel = (key, opts) => `<select class="select" data-p="${key}">${opts.map(([v, label]) => `<option value="${v}"${param(key) === String(v) ? ' selected' : ''}>${esc(label)}</option>`).join('')}</select>`;
+  const field = (label, control) => `<label class="field"><span class="field__label">${label}</span>${control}</label>`;
+  const num = (key, attrs, placeholder = '') => `<input class="input input--num" data-p="${key}" type="number" ${attrs} value="${esc(param(key))}"${placeholder ? ` placeholder="${placeholder}"` : ''}>`;
+  const check = (key, label) => `<label class="check"><input type="checkbox" data-p="${key}" ${param(key) === '1' ? 'checked' : ''}> ${label}</label>`;
+  switch (k) {
+    case 'type': return `<div class="chips" role="radiogroup" aria-label="Kind of flip">${[['all', 'All'], ...Object.entries(FLIP_NAME)].map(([v, label]) => `<button type="button" role="radio" data-chip="type" data-v="${v}" aria-checked="${param('type') === v}">${label}</button>`).join('')}</div>`;
+    case 'q': return field('Name contains', `<input class="input" data-p="q" type="search" value="${esc(param('q'))}" placeholder="${tab.textOf ? 'Item or mob' : 'Any item'}">`);
+    case 'minProfit': return field('Min profit (gold)', num('minProfit', 'min="0" step="0.1"'));
+    case 'conf': return field('Price backed by', sel('conf', [[1, '1 source or more'], [2, '2 sources or more'], [3, 'All 3 sources']]));
+    case 'minSpd': return field('Min sold a day', num('minSpd', 'min="0" step="0.5"', 'any'));
+    case 'prof': return field('Profession', sel('prof', [['', 'All'], ...[...new Set(rows.map(d => d.p))].sort().map(p => [p, p])]));
+    case 'gather': return field('Gathered by', sel('gather', [['', 'Anything'], ...Object.entries(GATHER_NAME)]));
+    case 'raw': return check('raw', 'Raw materials only');
+    case 'mine': return S.me ? check('mine', `${tab.mineLabel} <span class="muted">(${esc(meLabel().toLowerCase())})</span>`) : '<button type="button" class="btn btn--ghost" data-me>Set your character</button>';
+    case 'lvl': return S.me ? check('lvl', 'At my level, no profession needed') : '';
+    case 'mlvl': return field('Your level', num('mlvl', 'min="1" max="60"', 'any'));
+    case 'zone': return field('Zone', sel('zone', [['', 'Anywhere'], ...[...new Set(rows.map(d => d.z || d.m?.z).filter(Boolean))].sort().map(z => [z, z])]));
+    case 'minKills': return field('Recorded kills', sel('minKills', [10, 15, 25, 50, 100].map(n => [n, `${n} or more`])));
+    case 'minChance': return field('Min chance %', num('minChance', 'min="0" max="100" step="1"', 'any'));
+    case 'kph': return field('Kills an hour', num('kph', 'min="1" max="600" step="10"'));
+    case 'enemy': return myFaction() ? check('enemy', `Include ${FACTION_NAME[myFaction() === 'horde' ? 'alliance' : 'horde']} zones`) : '';
+    case 'cd': return check('cd', 'Include daily cooldowns');
+    case 'quality': return field('Quality', sel('quality', [['', 'Any'], ...[1, 2, 3, 4].map(q => [q, `${QUALITY_NAME[q]} or better`])]));
+    case 'cls': {
+      const classes = new Map();
+      for (const d of rows) { const it = item(d.i); if (it.className) classes.set(it.cls, it.className); }
+      return field('Category', sel('cls', [['', 'All'], ...[...classes].sort((a, b) => a[1].localeCompare(b[1]))]));
+    }
+    default: return '';
+  }
+}
+// The few filters that matter up front; the rest behind "More filters" (open when one of them is set).
 function filterBar(tab, rows) {
-  const parts = [];
-  const f = tab.filters;
-  const has = k => f.includes(k);
-  if (has('q')) parts.push(`<label class="field"><span class="field__label">Name contains</span><input class="input" data-p="q" type="search" value="${esc(param('q'))}" placeholder="Any item"></label>`);
-  if (has('minProfit')) parts.push(`<label class="field"><span class="field__label">Min profit (gold)</span><input class="input input--num" data-p="minProfit" type="number" min="0" step="0.1" value="${esc(param('minProfit'))}"></label>`);
-  if (has('minDisc')) parts.push(`<label class="field"><span class="field__label">Min discount %</span><input class="input input--num" data-p="minDisc" type="number" min="0" max="99" step="5" value="${esc(param('minDisc'))}"></label>`);
-  if (has('conf')) parts.push(`<label class="field"><span class="field__label">Reference backed by</span><select class="select" data-p="conf">
-      <option value="1"${param('conf') === '1' ? ' selected' : ''}>1 source or more</option>
-      <option value="2"${param('conf') === '2' ? ' selected' : ''}>2 sources or more</option>
-      <option value="3"${param('conf') === '3' ? ' selected' : ''}>All 3 sources</option></select></label>`);
-  if (has('kind')) parts.push(`<label class="field"><span class="field__label">Type</span><select class="select" data-p="kind">
-      <option value="all">Buyouts and bids</option><option value="buyout"${param('kind') === 'buyout' ? ' selected' : ''}>Buyouts only</option><option value="bid"${param('kind') === 'bid' ? ' selected' : ''}>Bids only</option></select></label>`);
-  if (has('route')) parts.push(`<label class="field"><span class="field__label">Route</span><select class="select" data-p="route">
-      <option value="all">Any route</option><option value="neutral"${param('route') === 'neutral' ? ' selected' : ''}>Through Blackwater</option><option value="cross"${param('route') === 'cross' ? ' selected' : ''}>Alliance and Horde</option></select></label>`);
-  if (has('dir')) parts.push(`<label class="field"><span class="field__label">Direction</span><select class="select" data-p="dir">
-      <option value="down"${param('dir') === 'down' ? ' selected' : ''}>Price drops</option><option value="up"${param('dir') === 'up' ? ' selected' : ''}>Price spikes</option><option value="all"${param('dir') === 'all' ? ' selected' : ''}>Both</option></select></label>`);
-  if (has('minSpd')) parts.push(`<label class="field"><span class="field__label">Min sold a day</span><input class="input input--num" data-p="minSpd" type="number" min="0" step="0.5" value="${esc(param('minSpd'))}" placeholder="any"></label>`);
-  if (has('prof')) {
-    const profs = [...new Set(rows.map(d => d.p))].sort();
-    parts.push(`<label class="field"><span class="field__label">Profession</span><select class="select" data-p="prof"><option value="">All</option>${profs.map(p => `<option${param('prof') === p ? ' selected' : ''}>${esc(p)}</option>`).join('')}</select></label>`);
-  }
-  if (has('gather')) parts.push(`<label class="field"><span class="field__label">Gathered by</span><select class="select" data-p="gather"><option value="">Anything</option>${Object.entries(GATHER_NAME).map(([k, n]) => `<option value="${k}"${param('gather') === k ? ' selected' : ''}>${n}</option>`).join('')}</select></label>`);
-  if (has('raw')) parts.push(`<label class="check"><input type="checkbox" data-p="raw" ${param('raw') === '1' ? 'checked' : ''}> Raw materials only</label>`);
-  if (has('mine')) parts.push(S.me
-    ? `<label class="check"><input type="checkbox" data-p="mine" ${param('mine') === '1' ? 'checked' : ''}> ${tab.mineLabel} <span class="muted">(${esc(meLabel().toLowerCase())})</span></label>`
-    : '<button type="button" class="btn btn--ghost" data-me>Set your character to filter this</button>');
-  if (has('lvl') && S.me) parts.push(`<label class="check"><input type="checkbox" data-p="lvl" ${param('lvl') === '1' ? 'checked' : ''}> At my level, no profession needed</label>`);
-  if (has('mlvl')) parts.push(`<label class="field"><span class="field__label">Your level</span><input class="input input--num" data-p="mlvl" type="number" min="1" max="60" value="${esc(param('mlvl'))}" placeholder="any"></label>`);
-  if (has('zone')) {
-    const zones = [...new Set(rows.map(d => d.z).filter(Boolean))].sort();
-    parts.push(`<label class="field"><span class="field__label">Zone</span><select class="select" data-p="zone"><option value="">Anywhere</option>${zones.map(z => `<option${param('zone') === z ? ' selected' : ''}>${esc(z)}</option>`).join('')}</select></label>`);
-  }
-  if (has('minKills')) parts.push(`<label class="field"><span class="field__label">Recorded kills</span><select class="select" data-p="minKills">${[10, 15, 25, 50, 100].map(n => `<option value="${n}"${param('minKills') === String(n) ? ' selected' : ''}>${n} or more</option>`).join('')}</select></label>`);
-  if (has('minChance')) parts.push(`<label class="field"><span class="field__label">Min chance %</span><input class="input input--num" data-p="minChance" type="number" min="0" max="100" step="1" value="${esc(param('minChance'))}" placeholder="any"></label>`);
-  if (has('kph')) parts.push(`<label class="field"><span class="field__label">Kills an hour</span><input class="input input--num" data-p="kph" type="number" min="1" max="600" step="10" value="${esc(param('kph'))}"></label>`);
-  if (has('cd')) parts.push(`<label class="check"><input type="checkbox" data-p="cd" ${param('cd') === '1' ? 'checked' : ''}> Include daily cooldowns</label>`);
-  if (has('quality')) parts.push(`<label class="field"><span class="field__label">Quality</span><select class="select" data-p="quality">
-      <option value="">Any</option>${[1, 2, 3, 4].map(q => `<option value="${q}"${param('quality') === String(q) ? ' selected' : ''}>${QUALITY_NAME[q]} or better</option>`).join('')}</select></label>`);
-  if (has('cls')) {
-    const classes = new Map();
-    for (const d of rows) { const it = item(d.i); if (it.className) classes.set(it.cls, it.className); }
-    parts.push(`<label class="field"><span class="field__label">Category</span><select class="select" data-p="cls"><option value="">All</option>${[...classes].sort((a, b) => a[1].localeCompare(b[1])).map(([id, n]) => `<option value="${id}"${param('cls') === String(id) ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></label>`);
-  }
-  if (has('group')) parts.push(`<label class="check"><input type="checkbox" data-p="group" ${param('group') === '1' ? 'checked' : ''}> Merge identical listings</label>`);
-  parts.push('<span class="spacer"></span>');
-  parts.push('<button type="button" class="btn btn--ghost" id="reset-filters">Reset</button>');
-  parts.push('<button type="button" class="btn btn--primary" id="export-list" title="Copies the item names as an Auctionator shopping list">Copy shopping list</button>');
-  return parts.join('');
+  const main = tab.filters.map(k => filterField(k, tab, rows)).filter(Boolean).join('');
+  const more = (tab.more || []).map(k => filterField(k, tab, rows)).filter(Boolean).join('');
+  const moreSet = (tab.more || []).some(k => S.params.has(k) && S.params.get(k) !== String(tab.defaults?.[k] ?? ''));
+  return `${main}${more ? `<details class="more-filters"${moreSet ? ' open' : ''}><summary>More filters</summary><div class="more-filters__body">${more}</div></details>` : ''}
+    <span class="spacer"></span><button type="button" class="btn btn--ghost" id="reset-filters">Reset</button>${tab.exportable ? '<button type="button" class="btn btn--primary" id="export-list" title="Copies the item names as an Auctionator shopping list">Copy shopping list</button>' : ''}`;
 }
 
 function applyFilters(tab, rows) {
@@ -832,9 +904,12 @@ function applyFilters(tab, rows) {
     if (quality && it.q < quality) return false;
     if (cls !== '' && String(it.cls) !== cls) return false;
     if (minSpd && d.spd != null && d.spd < minSpd) return false;
+    const hs = tab.houseOf ? tab.houseOf(d) : [d.h];
     if (faction !== 'all') {
-      const hs = tab.houseOf ? tab.houseOf(d) : [d.h];
       if (hs.length && !hs.some(h => house(h).faction === faction)) return false;
+    } else if (S.me?.faction && hs.length) {
+      // 'Yours': only houses your character can use (your faction's and Blackwater).
+      if (!hs.every(h => [S.me.faction, 'blackwater'].includes(house(h).faction))) return false;
     }
     return tab.filter ? tab.filter(d, { get: k => param(k, tab) }) : true;
   });
@@ -947,7 +1022,7 @@ async function renderWatch() {
   const ids = Object.keys(S.watch).map(Number);
   setIntro('Your watchlist', 'Star any item to keep an eye on it. Set a target price and the row lights up when a house on your ruleset lists it at or under that price. Saved in this browser only.',
     [['Watching', ids.length], ['At or under target', '…']]);
-  if (!ids.length) { view().setAttribute('aria-busy', 'false'); view().innerHTML = stateBox('empty', 'Nothing watched yet', 'Use the star on any deal or search result to add it here.', '<a class="btn btn--primary" href="#/snipe">Browse deals</a>'); return; }
+  if (!ids.length) { view().setAttribute('aria-busy', 'false'); view().innerHTML = stateBox('empty', 'Nothing watched yet', 'Use the star on any deal or search result to add it here.', '<a class="btn btn--primary" href="#/flip">Browse flips</a>'); return; }
   loading();
   let index;
   try { index = await areaFile('index'); } catch (e) { return showError(e); }
@@ -972,6 +1047,7 @@ function renderGuide() {
   setIntro('How Goldsmith works', 'Every hour the site reads every listing on WoW Forever\'s US auction houses, then works out where the gold is: what to craft, what to farm, what to flip and when to sell.');
   view().setAttribute('aria-busy', 'false');
   view().innerHTML = `<div class="guide">
+    <article><h2>Five sections</h2><p><strong>Home</strong> has the best move in each section. <strong>Craft</strong> prices every recipe. <strong>Farm</strong> ranks mobs, gathered materials and, under Find an item, the best mob for any drop. <strong>Flip</strong> lists everything you can buy and resell for more. <strong>Sell</strong> shows what's selling above usual, the best times to post and your watchlist.</p></article>
     <article><h2>Under vendor</h2><p>A buyout priced below what a vendor pays for the item. Buy it, right-click it into any merchant, and the profit is locked in. Bids under vendor price with under two hours left are listed too.</p></article>
     <article><h2>Under market</h2><p>The reference price is the lowest of up to three readings: the going rate on the same house without this listing, the median across the other rulesets, and the house's own 7-day history. The 35th percentile of listed stock, with silly prices trimmed, counts as the going rate.</p><p>Profit takes off the house's cut: 5% on Alliance and Horde, 15% on Blackwater. Listing deposits aren't included.</p></article>
     <article><h2>Ending bids</h2><p>Auctions with under two hours left, where the next bid (5% over the current one) is at least 30% under market. Someone can still outbid you.</p></article>
@@ -996,9 +1072,11 @@ function showError(e) {
 async function render() {
   readHash();
   if (!TABS[S.tab] && !['search', 'watch', 'guide', 'you'].includes(S.tab)) S.tab = 'you';
+  const section = SECTION_OF[S.tab];
   document.querySelectorAll('#tabs a').forEach(a => {
-    if (a.dataset.tab === S.tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    if (a.dataset.tab === section) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
+  renderSubnav();
   if (S.tab === 'search') return renderSearch();
   if (S.tab === 'watch') return renderWatch();
   if (S.tab === 'guide') return renderGuide();
@@ -1101,10 +1179,11 @@ function toggleWatch(id) {
 document.addEventListener('click', e => {
   const t = e.target.closest('button, a');
   if (!t) { if (e.target.id === 'drawer') closeItem(); return; }
+  if (t.dataset.chip) { S.params.set(t.dataset.chip, t.dataset.v); S.limit = PAGE; writeHash(); render(); return; }
   if (t.dataset.mob) { openMob(+t.dataset.mob); return; }
   if (t.dataset.open) { openItem(+t.dataset.open); return; }
   if ('me' in t.dataset || t.id === 'me-btn') { openMe(); return; }
-  if (t.id === 'me-clear') { S.me = null; store.set('bh.me', null); $('#me-btn').textContent = meLabel(); closeItem(); toast('Forgot your character'); render(); return; }
+  if (t.id === 'me-clear') { S.me = null; store.set('bh.me', null); $('#me-btn').textContent = meLabel(); updateAllLabel(); closeItem(); toast('Forgot your character'); render(); return; }
   if (t.dataset.watch) { toggleWatch(+t.dataset.watch); if (S.tab === 'watch' && !t.closest('#drawer')) render(); return; }
   if (t.dataset.copy) { const n = item(+t.dataset.copy).name; copy(n, `Copied “${n}”`); return; }
   if (t.dataset.sort) {
@@ -1168,11 +1247,13 @@ window.addEventListener('hashchange', () => { S.limit = PAGE; if (!$('#drawer').
 $('#area').addEventListener('change', e => { S.area = +e.target.value; store.set('bh.ruleset', rulesetName(S.meta.areas.find(a => a.id === S.area))); S.limit = PAGE; updateCounts(); render(); });
 
 function updateCounts() {
-  const a = S.meta.areas.find(x => x.id === S.area);
+  const c = S.meta.areas.find(x => x.id === S.area).counts || {};
+  // Counts would cover every house while the lists show only yours, so the tabs carry none.
+  const n = {}; void c;
   document.querySelectorAll('#tabs a').forEach(link => {
-    const n = a.counts?.[link.dataset.tab];
     link.querySelector('.count')?.remove();
-    if (n != null) link.insertAdjacentHTML('beforeend', `<span class="count">${n >= 1000 ? Math.floor(n / 100) / 10 + 'k' : n}</span>`);
+    const v = n[link.dataset.tab];
+    if (v != null) link.insertAdjacentHTML('beforeend', `<span class="count">${v >= 1000 ? Math.floor(v / 100) / 10 + 'k' : v}</span>`);
   });
 }
 
@@ -1198,6 +1279,7 @@ async function boot() {
   document.querySelectorAll('#faction button').forEach(b => b.setAttribute('aria-checked', b.dataset.f === S.faction));
   $('#scope').textContent = `WoW Forever, ${S.meta.region}`;
   $('#me-btn').textContent = meLabel();
+  updateAllLabel();
   $('#freshness').textContent = `Auction snapshot from ${new Date(S.meta.snapshot * 1000).toLocaleString()} (${ago(S.meta.snapshot)}). History: ${S.meta.historySnapshots} snapshot${S.meta.historySnapshots === 1 ? '' : 's'} since ${new Date(S.meta.historyFrom * 1000).toLocaleDateString()}.`;
   updateCounts();
   render();

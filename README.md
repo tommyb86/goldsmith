@@ -3,6 +3,11 @@
 Gold making for **WoW Forever, US**. Every hour it reads every listing on every auction house through
 Blizzard's Game Data API and works out what to craft, what to farm, what to flip and when to sell:
 
+The site has five sections: **Home** (the best move in each section, fitted to your character), **Craft**,
+**Farm** (Mobs, Gathering, Find an item), **Flip** (under market, under vendor, ending bids, between houses, in
+one list) and **Sell** (selling above usual, Timing, Watchlist). Your character (level, faction, professions,
+saved in the browser) keeps suggestions to what you can do, on your houses and out of enemy zones.
+
 - **Under vendor**: buyouts (and bids ending soon) below what a vendor pays. Guaranteed profit.
 - **Under market**: listings at least 30% below the going rate. The reference is the lowest of the same
   house without that listing, the median of the other areas, and the house's own 7-day history,
