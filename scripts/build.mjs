@@ -8,7 +8,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadEnv, api, pool, en, DYNAMIC } from './lib/blizzard.mjs';
 import { Catalog } from './lib/catalog.mjs';
-import { parseHouse, analyze, updateHistory, marketOf } from './lib/analyze.mjs';
+import { parseHouse, analyze, updateHistory, marketOf, CUT } from './lib/analyze.mjs';
+import { loadDrops, loadZones, mobTable, mobValues, itemSources, DROPS_CREDIT } from './lib/drops.mjs';
 import { loadRecipes } from './lib/recipes.mjs';
 import { loadPrev, savePrev, diffSales, recordSales, recordWeekdayPrices, salesRates } from './lib/sales.mjs';
 import { computeCrafts, computeFarm, timingFor } from './lib/craft.mjs';
@@ -102,6 +103,11 @@ async function main() {
 
   const res = analyze({ houses, listingsByHouse, catalog, history, now: snapshotTime, rates });
   recordWeekdayPrices(history, { now: snapshotTime, houses: houseMap, itemGroups: res.itemGroups, histRef: res.histRef, marketOf });
+
+  // ---- mob drops (Drop Tables, CC BY-SA 4.0) ----
+  const [drops, zones] = await Promise.all([loadDrops(STORE, log), loadZones(STORE, log)]);
+  const mobs = drops ? mobTable(drops, zones) : [];
+  log(`mobs: ${mobs.length} with 10+ solo kills recorded`);
   const crafts = computeCrafts({ recipes, houses, itemGroups: res.itemGroups, catalog, spd: res.spd });
   const farm = computeFarm({ houses, itemGroups: res.itemGroups, catalog, spd: res.spd, histRef: res.histRef, recipes });
   log(`crafts ${crafts.length}, farmable ${farm.length}`);
@@ -133,6 +139,27 @@ async function main() {
     };
     for (const list of Object.values(deals)) for (const d of list) usedItems.add(d.i);
     for (const d of deals.craft) for (const [id] of d.mats) usedItems.add(id);
+
+    // Gold per kill on this ruleset. Each drop is worth the better of its vendor price and its lowest
+    // going rate on a house here after the cut (3+ listings), so one overpriced house can't inflate it.
+    // Grey items count at vendor price only; gear sells slowly, so it counts at 60% of its going rate.
+    if (mobs.length) {
+      const price = id => {
+        const it = catalog.get(id);
+        const sp = it?.sp || 0;
+        let ah = Infinity;
+        for (const h of hs) {
+          const r = res.summary.get(id)?.[h.id];
+          if (r && r[0] >= 3 && r[3]) ah = Math.min(ah, r[3] * (1 - (CUT[h.faction] ?? 0.05)));
+        }
+        if (ah === Infinity || (it && it.q === 0)) ah = 0; // grey items only sell to vendors
+        if (ah && it && !it.st && it.q >= 2) ah *= 0.6;
+        return Math.max(sp, Math.round(ah));
+      };
+      const rows = mobValues(mobs, price);
+      for (const m of rows) { for (const d of m.drops) usedItems.add(d[0]); for (const d of m.sk) usedItems.add(d[0]); }
+      writeJson(path.join(OUT, `area-${area}`, 'mobs.json'), { credit: DROPS_CREDIT, mobs: rows });
+    }
     writeJson(path.join(OUT, `area-${area}`, 'deals.json'), deals);
 
     // item summary for this area (search + watchlist)
@@ -215,6 +242,14 @@ async function main() {
   }
   writeJson(path.join(OUT, 'items.json'), items);
 
+  // Which mobs drop each stackable item (materials, cloth, meat...), for "where to farm it".
+  if (mobs.length) {
+    const keep = new Set([...usedItems].filter(id => catalog.get(id)?.st));
+    const sources = itemSources(mobs, keep);
+    writeJson(path.join(OUT, 'sources.json'), { credit: DROPS_CREDIT, items: sources });
+    log(`sources: drop sources for ${Object.keys(sources).length} items`);
+  }
+
   writeJson(path.join(OUT, 'meta.json'), {
     snapshot: snapshotTime,
     builtAt: Math.floor(Date.now() / 1000),
@@ -225,6 +260,7 @@ async function main() {
     timingDays: +((history.obs?.dow || []).reduce((a, b) => a + b, 0) / 24).toFixed(1),
     historyFrom: history.snapshots?.[0] || snapshotTime,
     buckets: BUCKETS,
+    drops: mobs.length ? { ...DROPS_CREDIT, built: drops.built, mobs: mobs.length } : null,
     areas: areasMeta,
   });
   writeJson(path.join(STORE, 'last.json'), { snapshot: snapshotTime, builtAt: Math.floor(Date.now() / 1000) });

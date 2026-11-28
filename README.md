@@ -16,6 +16,10 @@ Blizzard's Game Data API and works out what to craft, what to farm, what to flip
   never assumed); the result sells just under the cheapest listing, capped at 120% of the other areas'
   price, or to a vendor if that pays more.
 - **Farming**: herbs, ore, leather, cloth, meat, elemental and enchanting mats ranked by gold traded a day.
+- **Mobs**: steady gold per kill for every mob players have recorded, at your level: coins plus each drop of 1% or
+  more at its lowest going rate on your ruleset (grey items at vendor price, gear at 60%), with skinning if
+  you have it. Rarer drops are shown apart. Each mob has its level, zone and the busiest kill spot.
+- **Where it drops**: every item panel and the Farm tab list the mobs that actually drop it, nearest your level.
 - **Sold a day** on every deal: each snapshot is compared with the last. An auction that disappears with
   2h or more left was bought (or cancelled), and a shrunk stack was partly bought. It's a floor, best used
   to compare items.
@@ -68,6 +72,13 @@ npm run serve           # http://localhost:5173
 
 The first build takes about two minutes, because it looks up every item's name, vendor price and icon
 once and caches them in `store/catalog.json`. After that it takes about ten seconds.
+
+## Drop data and licence
+
+Mob drops, levels and kill spots come from [Drop Tables](https://github.com/valcheffnet/DropTables), a WoW Forever
+addon whose players pool what they loot. Its database is shared under CC BY-SA 4.0 ("Drop Tables contributors"),
+so the files built from it (`site/data/sources.json` and each ruleset's `mobs.json`) are CC BY-SA 4.0 too.
+Zone names come from WoW Forever's own UiMap table via [wago.tools](https://wago.tools).
 
 ## Caveats
 

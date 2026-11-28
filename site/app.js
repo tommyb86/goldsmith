@@ -141,6 +141,14 @@ const spdCol = (cls = 'hide-md') => ({ key: 'spd', label: 'Sold a day', r: 1, re
 const localHour = h => ((Math.round(h - new Date().getTimezoneOffset() / 60) % 24) + 24) % 24;
 const fmtHour = h => new Date(2000, 0, 1, h).toLocaleTimeString(undefined, { hour: 'numeric' });
 const whereOf = id => WHERE[item(id).name.toLowerCase()] || '';
+// Best recorded source near your level, else the hand-kept classic zones, else Wowhead.
+function farmWhere(id) {
+  const all = S.sourcesNow;
+  const top = all ? sourcesFor(all, id)[0] : null;
+  if (top) { const t = `${sourceText(top)}: ${top[8] ? `${top[6].toFixed(1)} per skin` : pct(top[6])}`; return `<span class="where-cell" title="${t}">${t}</span>`; }
+  const w = whereOf(id);
+  return w ? `<span class="where-cell" title="${esc(w)}">${esc(w)}</span>` : wowheadLink(id, 'See Wowhead');
+}
 const wowheadLink = (id, text = 'Where it drops, on Wowhead') => `<a class="ext-link" href="${wowheadUrl(id)}" target="_blank" rel="noopener">${text}</a>`;
 function pctText(f) { const p = Math.round(f * 100); return `${p > 0 ? '+' : p < 0 ? '−' : ''}${Math.abs(p)}%`; }
 function matsCell(d) {
@@ -163,20 +171,45 @@ const liq = spd => spd == null ? 0.7 : spd >= 2 ? 1 : spd >= 0.5 ? 0.85 : spd > 
 const qtyName = d => `${d.q > 1 ? d.q.toLocaleString('en-US') + ' × ' : ''}${esc(item(d.i).name)}`;
 const where = id => `on ${FACTION_NAME[house(id).faction]}`;
 
+// ---------- mobs (drop data: Drop Tables contributors, CC BY-SA 4.0) ----------
+const hasSkinning = () => 'Skinning' in myProfs();
+const mobValue = d => d.ev + (hasSkinning() ? d.skin : 0);
+const mobLevel = d => d.lo == null ? 'level unknown' : d.lo === d.hi ? `level ${d.lo}` : `level ${d.lo} to ${d.hi}`;
+const mobWhere = d => d.z ? `${esc(d.z)}${d.x != null ? ` around ${d.x}, ${d.y}` : ''}` : '<span class="muted">unknown</span>';
+// Fewer recorded kills, less trust: full weight from 50 kills.
+const mobTrust = d => Math.sqrt(Math.min(1, d.k / 50));
+// Mobs from 5 levels under to 2 over the level you set.
+const nearLevel = (d, L) => !L || (d.lo != null && d.lo <= L + LEVEL_SLACK && d.hi >= L - 5);
+const pct = f => f >= 0.995 ? '100%' : f >= 0.1 ? `${Math.round(f * 100)}%` : f >= 0.01 ? `${(f * 100).toFixed(1)}%` : 'under 1%';
+const dropList = (list, n = 2) => list.slice(0, n).map(([id, chance]) => `<button type="button" class="item__name q${item(id).q}" data-open="${id}">${esc(item(id).name)}</button> <span class="muted">${pct(chance)}</span>`).join(', ');
+
+// Which mobs drop an item, nearest your level first (loaded once, for farming and the item panel).
+function loadSources() {
+  if (!S.sources) S.sources = getJson('sources.json').then(j => (S.sourcesNow = j.items || {})).catch(() => { S.sources = null; return {}; });
+  return S.sources;
+}
+function sourcesFor(all, id) {
+  const rows = all?.[id] || [];
+  const L = S.me?.level;
+  const fit = r => r[1] != null && (!L || (r[1] <= L + LEVEL_SLACK && r[2] >= L - 5));
+  return [...rows].sort((a, b) => (fit(b) - fit(a)) || (b[6] - a[6]));
+}
+const sourceText = r => `${esc(r[0])}${r[1] != null ? ` (${r[1] === r[2] ? r[1] : `${r[1]} to ${r[2]}`})` : ''}${r[3] ? `, ${esc(r[3])}` : ''}`;
+
 function pickCard(tab, d, { compact = false, link = '' } = {}) {
   if (!d || !tab.pick) return '';
-  const it = item(d.i);
+  const it = tab.pick.head ? tab.pick.head(d) : item(d.i);
   const [label, value] = tab.pick.num(d);
   const title = typeof tab.pick.title === 'function' ? tab.pick.title() : tab.pick.title;
   return `<section class="pick${compact ? ' pick--compact' : ''}" aria-label="${esc(title)}">
     <img class="pick__icon" src="${iconUrl(it.icon)}" alt="" width="56" height="56" loading="lazy">
     <div class="pick__body">
       <h2 class="pick__title">${esc(title)}</h2>
-      <p class="pick__item"><button type="button" class="item__name q${it.q}" data-open="${d.i}">${esc(it.name)}</button></p>
+      <p class="pick__item">${tab.pick.head ? `<span class="mob-name">${esc(it.name)}</span>` : `<button type="button" class="item__name q${it.q}" data-open="${d.i}">${esc(it.name)}</button>`}</p>
       <p class="pick__say">${tab.pick.say(d)}</p>
       ${link}
     </div>
-    <div class="pick__side"><dl class="pick__num"><dt>${label}</dt><dd>${value}</dd></dl>${rowActions(d.i)}</div>
+    <div class="pick__side"><dl class="pick__num"><dt>${label}</dt><dd>${value}</dd></dl>${tab.noActions ? '' : rowActions(d.i)}</div>
   </section>`;
 }
 function bestOf(tab, rows) {
@@ -388,10 +421,11 @@ const TABS = {
       score: d => d.gpd ?? d.m * Math.min(d.n, 20) * 0.05,
       say: d => (d.gpd != null
         ? `${esc(GATHER_NAME[d.g])}. About ${money(d.gpd)} of it changes hands a day ${where(d.h)}, at ${money(d.m)} each.${d.trend != null ? ` Price is ${pctText(d.trend)} on its week.` : ''}`
-        : `${esc(GATHER_NAME[d.g])}. Sells for ${money(d.m)} each ${where(d.h)}, with ${d.qty.toLocaleString('en-US')} listed.`) + (S.me && missingProf(d) ? ` <strong>Needs ${missingProf(d)}.</strong>` : '') + (whereOf(d.i) ? ` <span class="pick__where">Where: ${esc(whereOf(d.i))}.</span>` : ` ${wowheadLink(d.i)}.`),
+        : `${esc(GATHER_NAME[d.g])}. Sells for ${money(d.m)} each ${where(d.h)}, with ${d.qty.toLocaleString('en-US')} listed.`) + (S.me && missingProf(d) ? ` <strong>Needs ${missingProf(d)}.</strong>` : '') + (() => { const top = S.sourcesNow ? sourcesFor(S.sourcesNow, d.i)[0] : null; return top ? ` <span class="pick__where">Best source: ${sourceText(top)}${top[4] != null ? ` around ${top[4]}, ${top[5]}` : ''} (${top[8] ? `${top[6].toFixed(1)} per skin` : `${pct(top[6])} of kills`}).</span>` : whereOf(d.i) ? ` <span class="pick__where">Where: ${esc(whereOf(d.i))}.</span>` : ` ${wowheadLink(d.i)}.`; })(),
       num: d => d.gpd != null ? ['Traded a day', money(d.gpd, 'money--big')] : ['Each', money(d.m, 'money--big')],
     },
     lead: 'Gathered materials ranked by how much gold changes hands for them each day. A high price with nothing selling is a trap; steady sellers are what pay for your time.',
+    needs: loadSources,
     filters: ['q', 'mine', 'lvl', 'gather', 'raw', 'minSpd'],
     get defaults() { return { gather: '', raw: '1', mine: S.me ? '1' : '0', lvl: '0' }; },
     mineLabel: 'Only what I can gather',
@@ -408,12 +442,46 @@ const TABS = {
       { key: 'gpd', label: 'Gold traded a day', r: 1, render: d => d.gpd == null ? NOT_YET : money(d.gpd, 'money--profit'), sortVal: d => d.gpd ?? -1 },
       { key: 'value', label: 'Listed value', r: 1, render: d => money(d.value), cls: 'hide-md' },
       { key: 'trend', label: 'Week trend', r: 1, render: d => d.trend == null ? '<span class="muted">needs history</span>' : pctText(d.trend), sortVal: d => d.trend ?? -9, cls: 'hide-sm' },
-      { key: 'where', label: 'Where to farm', render: d => { const w = whereOf(d.i); return w ? `<span class="where-cell" title="${esc(w)}">${esc(w)}</span>` : wowheadLink(d.i, 'See Wowhead'); }, sortVal: d => whereOf(d.i), cls: 'hide-md' },
+      { key: 'where', label: 'Where to farm', render: d => farmWhere(d.i), sortVal: d => whereOf(d.i), cls: 'hide-md' },
     ],
     tally: rows => {
       const gpd = rows.reduce((a, d) => a + (d.gpd || 0), 0);
       return [['Materials', rows.length.toLocaleString('en-US')], gpd ? ['Gold traded a day', money(gpd, 'money--big')] : ['Listed value', money(rows.reduce((a, d) => a + d.value, 0), 'money--big')]];
     },
+  },
+  mobs: {
+    title: 'Mobs worth killing',
+    lead: 'Steady gold per kill from real WoW Forever loot that players record with the Drop Tables addon: coins plus every drop of 1% or more at its price on your ruleset (gear at 60%, since it sells slowly). Rarer drops are a bonus, shown apart. Skinning adds its share if your character has it.',
+    source: 'mobs',
+    rowsOf: data => data.mobs,
+    noActions: true,
+    filters: ['q', 'mlvl', 'zone', 'minKills'],
+    get defaults() { return { mlvl: S.me?.level ? String(S.me.level) : '', zone: '', minKills: '15' }; },
+    sort: { key: 'value', dir: -1 },
+    houseOf: () => [],
+    textOf: d => `${d.name} ${d.z}`,
+    prep: d => ({ ...d, value: mobValue(d) }),
+    filter: (d, p) => nearLevel(d, +p.get('mlvl') || 0) && (!p.get('zone') || d.z === p.get('zone')) && d.k >= (+p.get('minKills') || 0),
+    pick: {
+      title: () => S.me ? `Best mob to kill at level ${S.me.level}` : 'Best mob to kill',
+      head: d => ({ name: d.name, icon: item(d.drops[0]?.[0]).icon }),
+      score: d => d.value * mobTrust(d),
+      say: d => `${mobLevel(d)[0].toUpperCase() + mobLevel(d).slice(1)}, in ${mobWhere(d)}. About ${money(d.value)} a kill, ${d.money ? `${money(d.money)} of it coins` : 'no coins'}${d.drops.length ? `. Best drops: ${dropList(d.drops, 3)}` : ''}${hasSkinning() && d.skin ? `, plus ${money(d.skin)} from skinning` : ''}.${d.rare ? ` Rare drops add about ${money(d.rare)} a kill on average.` : ''} From ${d.k} recorded kills.`,
+      num: d => ['Per kill', money(d.value, 'money--big')],
+    },
+    columns: [
+      { key: 'name', label: 'Mob', render: d => `<div class="item__text"><span class="mob-name">${esc(d.name)}</span><span class="item__sub">${mobLevel(d)}</span></div>`, sortVal: d => d.name },
+      { key: 'z', label: 'Where', render: mobWhere, sortVal: d => d.z },
+      { key: 'value', label: 'Gold a kill', r: 1, render: d => money(d.value, 'money--profit') },
+      { key: 'money', label: 'Coins', r: 1, render: d => money(d.money), cls: 'hide-sm' },
+      { key: 'drops', label: 'Best drops', render: d => d.drops.length ? dropList(d.drops) : '<span class="muted">coins only</span>', sortVal: d => d.drops[0]?.[2] || 0, cls: 'hide-sm' },
+      { key: 'rare', label: 'Rare drops add', r: 1, render: d => d.rare ? money(d.rare) : '<span class="muted">none</span>', cls: 'hide-md' },
+      { key: 'skin', label: 'Skinning', r: 1, render: d => d.skin ? money(d.skin) : '<span class="muted">none</span>', cls: 'hide-md' },
+      { key: 'k', label: 'Kills recorded', r: 1, render: d => d.k.toLocaleString('en-US'), cls: 'hide-md' },
+    ],
+    exportNames: rows => rows.slice(0, 40).flatMap(d => d.drops.slice(0, 2).map(x => item(x[0]).name)),
+    tally: rows => [['Mobs', rows.length.toLocaleString('en-US')], ['Best per kill', money(Math.max(0, ...rows.map(d => d.value)), 'money--big')]],
+    empty: () => ['No mobs match', 'Widen the level, pick any zone, or lower the minimum recorded kills.'],
   },
   when: {
     title: 'When to sell',
@@ -451,7 +519,7 @@ function bestForTab(key, data) {
   const tab = TABS[key];
   const saved = S.params; S.params = new URLSearchParams();
   try {
-    let rows = ((tab.source ? data.items : data[key]) || []).map(d => tab.prep ? tab.prep(d) : d);
+    let rows = ((tab.rowsOf ? tab.rowsOf(data) : tab.source ? data.items : data[key]) || []).map(d => tab.prep ? tab.prep(d) : d);
     rows = applyFilters(tab, rows);
     if (tab.filters.includes('group') && param('group', tab) === '1') rows = groupRows(rows);
     return { best: bestOf(tab, rows), n: rows.length };
@@ -502,6 +570,17 @@ async function renderYou() {
       cards.splice(at >= 0 ? at + 1 : cards.length, 0, card);
     }
   }
+  try {
+    const mobData = await areaFile('mobs');
+    const saved = S.params; S.params = new URLSearchParams();
+    let best = null;
+    try { best = bestOf(TABS.mobs, applyFilters(TABS.mobs, mobData.mobs.map(TABS.mobs.prep))); } finally { S.params = saved; }
+    if (best) {
+      const card = pickCard(TABS.mobs, best, { compact: true, link: '<a class="pick__link" href="#/mobs">All mobs</a>' });
+      const at = cards.findIndex(c => c.includes('no profession needed'));
+      cards.splice(at >= 0 ? at + 1 : Math.min(2, cards.length), 0, card);
+    }
+  } catch { /* no mob data for this ruleset */ }
   const peak = timing ? busiestWindow(timing.hours) : null;
   const meCard = me
     ? `<section class="panel me-card"><h2>${esc(meLabel())}</h2><p>${Object.entries(myProfs()).map(([p, sk]) => `${esc(p)} ${sk}`).join(', ') || 'No professions set'}. Skills left blank count as 5 per level.</p><button type="button" class="btn btn--ghost" data-me>Edit character</button></section>`
@@ -606,6 +685,12 @@ function filterBar(tab, rows) {
     ? `<label class="check"><input type="checkbox" data-p="mine" ${param('mine') === '1' ? 'checked' : ''}> ${tab.mineLabel} <span class="muted">(${esc(meLabel().toLowerCase())})</span></label>`
     : '<button type="button" class="btn btn--ghost" data-me>Set your character to filter this</button>');
   if (has('lvl') && S.me) parts.push(`<label class="check"><input type="checkbox" data-p="lvl" ${param('lvl') === '1' ? 'checked' : ''}> At my level, no profession needed</label>`);
+  if (has('mlvl')) parts.push(`<label class="field"><span class="field__label">Your level</span><input class="input input--num" data-p="mlvl" type="number" min="1" max="60" value="${esc(param('mlvl'))}" placeholder="any"></label>`);
+  if (has('zone')) {
+    const zones = [...new Set(rows.map(d => d.z).filter(Boolean))].sort();
+    parts.push(`<label class="field"><span class="field__label">Zone</span><select class="select" data-p="zone"><option value="">Anywhere</option>${zones.map(z => `<option${param('zone') === z ? ' selected' : ''}>${esc(z)}</option>`).join('')}</select></label>`);
+  }
+  if (has('minKills')) parts.push(`<label class="field"><span class="field__label">Recorded kills</span><select class="select" data-p="minKills">${[10, 15, 25, 50, 100].map(n => `<option value="${n}"${param('minKills') === String(n) ? ' selected' : ''}>${n} or more</option>`).join('')}</select></label>`);
   if (has('cd')) parts.push(`<label class="check"><input type="checkbox" data-p="cd" ${param('cd') === '1' ? 'checked' : ''}> Include daily cooldowns</label>`);
   if (has('quality')) parts.push(`<label class="field"><span class="field__label">Quality</span><select class="select" data-p="quality">
       <option value="">Any</option>${[1, 2, 3, 4].map(q => `<option value="${q}"${param('quality') === String(q) ? ' selected' : ''}>${QUALITY_NAME[q]} or better</option>`).join('')}</select></label>`);
@@ -630,7 +715,7 @@ function applyFilters(tab, rows) {
   const faction = S.faction;
   return rows.filter(d => {
     const it = item(d.i);
-    if (q && !it.name.toLowerCase().includes(q)) return false;
+    if (q && !(tab.textOf ? tab.textOf(d) : it.name).toLowerCase().includes(q)) return false;
     if (minProfit && (d.profit ?? Infinity) < minProfit) return false;
     if (quality && it.q < quality) return false;
     if (cls !== '' && String(it.cls) !== cls) return false;
@@ -674,8 +759,8 @@ async function renderDealTab() {
   const filters = $('#filters');
   loading();
   let data;
-  try { data = await areaFile(tab.source || 'deals'); } catch (e) { return showError(e); }
-  let rows = ((tab.source ? data.items : data[S.tab]) || []).map(d => tab.prep ? tab.prep(d) : d);
+  try { data = await areaFile(tab.source || 'deals'); if (tab.needs) await tab.needs(); } catch (e) { return showError(e); }
+  let rows = ((tab.rowsOf ? tab.rowsOf(data) : tab.source ? data.items : data[S.tab]) || []).map(d => tab.prep ? tab.prep(d) : d);
   let above = tab.above ? tab.above(data) : '';
   filters.hidden = false;
   filters.innerHTML = filterBar(tab, rows);
@@ -712,7 +797,7 @@ async function renderDealTab() {
     const arrow = sorted ? `<svg class="arrow" viewBox="0 0 8 8" aria-hidden="true"><path d="${dir < 0 ? 'M0 2h8L4 7z' : 'M0 6h8L4 1z'}"/></svg>` : '';
     return `<th scope="col" class="${c.r ? 'r ' : ''}${c.cls || ''}"${sorted ? ` aria-sort="${dir < 0 ? 'descending' : 'ascending'}"` : ''}><button type="button" class="sort" data-sort="${c.key}">${c.label}${arrow}</button></th>`;
   }).join('') + '<th scope="col"><span class="visually-hidden">Actions</span></th>';
-  const body = shown.map(d => `<tr>${tab.columns.map(c => `<td class="${c.r ? 'r ' : ''}${c.cls || ''}">${c.render(d)}</td>`).join('')}<td class="r">${rowActions(d.i)}</td></tr>`).join('');
+  const body = shown.map(d => `<tr>${tab.columns.map(c => `<td class="${c.r ? 'r ' : ''}${c.cls || ''}">${c.render(d)}</td>`).join('')}<td class="r">${tab.noActions ? '' : rowActions(d.i)}</td></tr>`).join('');
   view().innerHTML = `${above}<div class="table-wrap"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>
     <div class="more">${rows.length > shown.length ? `<span>Showing ${shown.length} of ${rows.length.toLocaleString('en-US')}</span><button type="button" class="btn btn--ghost" id="show-more">Show ${Math.min(PAGE, rows.length - shown.length)} more</button>` : `<span>All ${rows.length.toLocaleString('en-US')} shown</span>`}</div>`;
 }
@@ -784,7 +869,7 @@ function renderGuide() {
     <article><h2>Farming</h2><p>Herbs, ore, leather, cloth, meat, elemental and enchanting materials, ranked by gold traded a day: the going rate times units sold. The week trend compares today's price with the house's own 7-day typical price.</p></article>
     <article><h2>When to sell</h2><p>Sales are grouped by the hour they happened and by weekday, and each item's price is compared with its own week. Weekday patterns need two readings on every day, so they appear after about two weeks.</p></article>
     <article><h2>Top picks and your character</h2><p>Each tab leads with its single best move. Profit is weighed by how often the item sells, so a big margin on something nobody buys drops down the list.</p><p>Your level and professions (saved in your browser) narrow crafting and farming. Recipe skill isn't in Blizzard's API, so it's estimated from the item's level; expect it to be off by about 15 points either way.</p></article>
-    <article><h2>Where to farm</h2><p>Blizzard's API has no loot or gathering data, so the farming zones for the main herbs, ores, leather and cloth are written by hand from the classic game. WoW Forever has changed and added zones, so treat them as a start. Every item links to its WoW Forever page on Wowhead, which lists what drops it and where.</p></article>
+    <article><h2>Mobs and where things drop</h2><p>Blizzard's API has no loot data. Drop chances, mob levels and kill spots come from <a class="ext-link" href="https://github.com/valcheffnet/DropTables" target="_blank" rel="noopener">Drop Tables</a>, a WoW Forever addon whose players pool what they loot (shared under CC BY-SA 4.0). Zone names come from the game's own map data. Gold per kill is coins plus each drop at its price on your ruleset; gear counts at 60%, and a drop seen fewer than 3 times at half. Drops under 1% are a jackpot: shown apart and left out of the ranking.</p><p>Mobs with few recorded kills are noisy, so the top pick favours well-recorded ones. Coordinates are the busiest spot players killed them.</p></article>
     <article><h2>Rulesets</h2><p>WoW Forever has no realms. Each ruleset (PvP, Normal, RP, RP-PvP and Hardcore) has its own Alliance, Horde and Blackwater auction houses, and you can only trade within yours. Blizzard's API lists all 15 houses without saying which ruleset owns which; the mapping used here comes from the community and matches the listing counts (Hardcore isn't open yet, and its houses are empty).</p></article>
     <article><h2>Before you buy</h2><p>Data is up to an hour old, so the cheapest items may already be gone. Random-enchant gear (“of the Bear” and the like) is priced per enchant, but the enchant name isn't in the API, so check it in game.</p></article>
   </div>`;
@@ -818,10 +903,19 @@ async function openItem(id) {
   body.innerHTML = `<div class="detail"><div class="detail__head"><img src="${iconUrl(it.icon)}" alt="" width="56" height="56"><div><h2 id="drawer-title" class="q${it.q}">${esc(it.name)}</h2>
     <p class="detail__meta">${esc([QUALITY_NAME[it.q], it.sub || it.className, it.rl > 1 ? `requires level ${it.rl}` : ''].filter(Boolean).join(', '))}</p></div></div>
     <div class="detail__actions">${it.sp ? `<span class="tag">Vendor pays ${moneyText(it.sp)}</span>` : '<span class="tag">No vendor price</span>'}${rowActions(id)}${wowheadLink(id)}</div>
-    ${whereOf(id) ? `<h3>Where to farm it</h3><p class="detail__where">${esc(whereOf(id))}.</p><p class="chart-note">Classic zones. WoW Forever has changed and added zones, so check Wowhead for the current drop and gather list.</p>` : ''}
+    <div id="drawer-sources"></div>
     <div class="skeleton" aria-hidden="true"><div></div><div></div><div></div></div></div>`;
   drawer.querySelector('.drawer__panel').focus();
   try {
+    loadSources().then(all => {
+      const el = body.querySelector('#drawer-sources'); if (!el) return;
+      const rows = sourcesFor(all, id).slice(0, 6);
+      if (rows.length) {
+        el.innerHTML = `<h3>Where it drops</h3><div class="table-wrap"><table><thead><tr><th scope="col">Mob</th><th scope="col">Where</th><th scope="col" class="r">Chance</th><th scope="col" class="r hide-sm">Kills</th></tr></thead><tbody>${rows.map(r => `<tr><td>${esc(r[0])}<span class="item__sub"> ${r[1] != null ? (r[1] === r[2] ? `level ${r[1]}` : `level ${r[1]} to ${r[2]}`) : ''}</span></td><td>${r[3] ? esc(r[3]) : '<span class="muted">unknown</span>'}${r[4] != null ? ` <span class="muted">${r[4]}, ${r[5]}</span>` : ''}</td><td class="r">${r[8] ? `${r[6].toFixed(1)} per skin` : pct(r[6])}</td><td class="r hide-sm">${r[7]}</td></tr>`).join('')}</tbody></table></div><p class="chart-note">From kills players recorded with the Drop Tables addon${S.me ? ', nearest your level first' : ''}. Chance is per kill.</p>`;
+      } else if (whereOf(id)) {
+        el.innerHTML = `<h3>Where to farm it</h3><p class="detail__where">${esc(whereOf(id))}.</p><p class="chart-note">Classic zones; no WoW Forever drops recorded yet. Wowhead has the current list.</p>`;
+      }
+    });
     const [listings, hist, index] = await Promise.all([shard('listings', id), shard('history', id), areaFile('index')]);
     const hs = S.meta.areas.find(a => a.id === S.area).houses;
     const stats = index[id] || {};
