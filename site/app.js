@@ -59,6 +59,13 @@ function canFarm(d) {
   if (sk == null) return false;
   return d.g === 'ench' || gatherSkill(d.lvl || 0) <= sk + 10;
 }
+// At your level, whatever your professions (level 1 means the API doesn't know the item's level).
+const atMyLevel = d => !S.me || (d.lvl > 1 && d.lvl <= (S.me.level || 60) + 5);
+// The gathering profession a material needs, if you don't have it.
+function missingProf(d) {
+  const need = Object.keys(GATHER_PROF).find(p => GATHER_PROF[p] === d.g);
+  return need && !(need in myProfs()) ? need : '';
+}
 function meLabel() {
   const me = S.me; if (!me) return 'Your character';
   return `Level ${me.level}${me.cls ? ' ' + me.cls.toLowerCase() : ''}`;
@@ -377,15 +384,15 @@ const TABS = {
       score: d => d.gpd ?? d.m * Math.min(d.n, 20) * 0.05,
       say: d => (d.gpd != null
         ? `${esc(GATHER_NAME[d.g])}. About ${money(d.gpd)} of it changes hands a day ${where(d.h)}, at ${money(d.m)} each.${d.trend != null ? ` Price is ${pctText(d.trend)} on its week.` : ''}`
-        : `${esc(GATHER_NAME[d.g])}. Sells for ${money(d.m)} each ${where(d.h)}, with ${d.qty.toLocaleString('en-US')} listed.`) + (whereOf(d.i) ? ` <span class="pick__where">Where: ${esc(whereOf(d.i))}.</span>` : ` ${wowheadLink(d.i)}.`),
+        : `${esc(GATHER_NAME[d.g])}. Sells for ${money(d.m)} each ${where(d.h)}, with ${d.qty.toLocaleString('en-US')} listed.`) + (S.me && missingProf(d) ? ` <strong>Needs ${missingProf(d)}.</strong>` : '') + (whereOf(d.i) ? ` <span class="pick__where">Where: ${esc(whereOf(d.i))}.</span>` : ` ${wowheadLink(d.i)}.`),
       num: d => d.gpd != null ? ['Traded a day', money(d.gpd, 'money--big')] : ['Each', money(d.m, 'money--big')],
     },
     lead: 'Gathered materials ranked by how much gold changes hands for them each day. A high price with nothing selling is a trap; steady sellers are what pay for your time.',
-    filters: ['q', 'mine', 'gather', 'raw', 'minSpd'],
-    get defaults() { return { gather: '', raw: '1', mine: S.me ? '1' : '0' }; },
+    filters: ['q', 'mine', 'lvl', 'gather', 'raw', 'minSpd'],
+    get defaults() { return { gather: '', raw: '1', mine: S.me ? '1' : '0', lvl: '0' }; },
     mineLabel: 'Only what I can gather',
     get sort() { return { key: (S.meta?.salesHours || 0) >= 6 ? 'gpd' : 'value', dir: -1 }; },
-    filter: (d, p) => (!p.get('gather') || d.g === p.get('gather')) && (p.get('raw') !== '1' || !d.crafted) && (p.get('mine') !== '1' || canFarm(d)),
+    filter: (d, p) => (!p.get('gather') || d.g === p.get('gather')) && (p.get('raw') !== '1' || !d.crafted) && (p.get('mine') !== '1' || canFarm(d)) && (p.get('lvl') !== '1' || atMyLevel(d)),
     prep: d => ({ ...d, value: d.m * d.qty }),
     columns: [
       { key: 'name', label: 'Item', render: d => itemCell(d.i).replace(/<span class="item__sub">[^<]*/, `<span class="item__sub">${esc(GATHER_NAME[d.g])}${d.lvl ? `, item level ${d.lvl}` : ''}`), sortVal: d => item(d.i).name },
@@ -477,6 +484,18 @@ async function renderYou() {
       const rows = (deals.farm || []).map(TABS.farm.prep).filter(d => d.g === g && !d.crafted && canFarm(d) && (S.faction === 'all' || house(d.h).faction === S.faction));
       const best = bestOf(TABS.farm, rows);
       if (best) cards.push(pickCard({ ...TABS.farm, pick: { ...TABS.farm.pick, title: `Best ${prof.toLowerCase()} material for you` } }, best, { compact: true, link: `<a class="pick__link" href="#/farm?gather=${g}">All ${esc(GATHER_NAME[g].toLowerCase())}</a>` }));
+    }
+  }
+  if (me) {
+    // Skip whatever the 'for you' farm card already shows, so the two cards don't repeat.
+    const shown = bestForTab('farm', deals).best?.i;
+    const rows = (deals.farm || []).map(TABS.farm.prep).filter(d => !d.crafted && d.g !== 'ench' && d.i !== shown && atMyLevel(d) && (S.faction === 'all' || house(d.h).faction === S.faction));
+    const best = bestOf(TABS.farm, rows);
+    if (best) {
+      const card = pickCard({ ...TABS.farm, pick: { ...TABS.farm.pick, title: `Best thing to farm at level ${me.level}, any profession` } }, best,
+        { compact: true, link: '<a class="pick__link" href="#/farm?mine=0&lvl=1">Everything at my level</a>' });
+      const at = cards.findIndex(c => c.includes('Best thing for you to farm'));
+      cards.splice(at >= 0 ? at + 1 : cards.length, 0, card);
     }
   }
   const peak = timing ? busiestWindow(timing.hours) : null;
@@ -582,6 +601,7 @@ function filterBar(tab, rows) {
   if (has('mine')) parts.push(S.me
     ? `<label class="check"><input type="checkbox" data-p="mine" ${param('mine') === '1' ? 'checked' : ''}> ${tab.mineLabel} <span class="muted">(${esc(meLabel().toLowerCase())})</span></label>`
     : '<button type="button" class="btn btn--ghost" data-me>Set your character to filter this</button>');
+  if (has('lvl') && S.me) parts.push(`<label class="check"><input type="checkbox" data-p="lvl" ${param('lvl') === '1' ? 'checked' : ''}> At my level, any profession</label>`);
   if (has('cd')) parts.push(`<label class="check"><input type="checkbox" data-p="cd" ${param('cd') === '1' ? 'checked' : ''}> Include daily cooldowns</label>`);
   if (has('quality')) parts.push(`<label class="field"><span class="field__label">Quality</span><select class="select" data-p="quality">
       <option value="">Any</option>${[1, 2, 3, 4].map(q => `<option value="${q}"${param('quality') === String(q) ? ' selected' : ''}>${QUALITY_NAME[q]} or better</option>`).join('')}</select></label>`);
