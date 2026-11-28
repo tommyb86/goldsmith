@@ -537,7 +537,7 @@ const TABS = {
       { key: 'sellEach', label: 'Sell', r: 1, render: d => `${money(d.sellEach)} <span class="muted">${d.type === 'vendor' ? 'vendor' : d.type === 'arb' ? FACTION_NAME[house(d.to).faction] : 'relist'}</span>`, cls: 'hide-sm' },
       { key: 'q', label: 'Qty', r: 1, render: d => d.q.toLocaleString('en-US'), cls: 'hide-md' },
       { key: 'disc', label: 'Below its price', render: d => heat(Math.max(0, d.disc || 0)), cls: 'hide-sm' },
-      { key: 'profit', label: 'Profit', r: 1, render: d => money(d.profit, 'money--profit') },
+      { key: 'profit', label: 'Profit', r: 1, render: d => `${money(d.profit, 'money--profit')}${d.q > 1 ? `<span class="item__sub">for ${d.q.toLocaleString('en-US')}</span>` : ''}` },
       spdCol(),
       { key: 't', label: 'Time left', render: d => TIME_LEFT[d.t] || '', cls: 'hide-md' },
     ],
@@ -678,7 +678,7 @@ async function renderYou() {
   const c = bestForTab('craft', deals).best;
   if (c) rows.push({ move: 'Craft', href: 'craft', what: itemCell(c.i), how: `${esc(c.p)}, materials ${money(c.cost)} ${where(c.h)}`, gold: money(c.profit, 'money--profit'), unit: 'profit', heat: heat(Math.min(1, c.margin)).replace(/>\d+%</, `>${Math.round(c.margin * 100).toLocaleString('en-US')}%<`) });
   const f = bestForTab('flip', deals).best;
-  if (f) rows.push({ move: 'Flip', href: 'flip', what: itemCell(f.i, f.v), how: `${FLIP_NAME[f.type]}: buy at ${money(f.unit)} ${where(f.h)}, sell at ${money(f.sellEach)}${f.type === 'vendor' ? ' to a vendor' : f.type === 'arb' ? ` ${where(f.to)}` : ''}`, gold: money(f.profit, 'money--profit'), unit: 'profit', heat: heat(Math.max(0, f.disc || 0)) });
+  if (f) rows.push({ move: 'Flip', href: 'flip', what: itemCell(f.i, f.v), how: `${FLIP_NAME[f.type]}: buy ${f.q > 1 ? `${f.q.toLocaleString('en-US')} at ` : 'at '}${money(f.unit)} each ${where(f.h)}, sell at ${money(f.sellEach)} each${f.type === 'vendor' ? ' to a vendor' : f.type === 'arb' ? ` ${where(f.to)}` : ''}`, gold: money(f.profit, 'money--profit'), unit: f.q > 1 ? `profit for ${f.q.toLocaleString('en-US')}` : 'profit', heat: heat(Math.max(0, f.disc || 0)) });
   const sl = bestForTab('sell', deals).best;
   if (sl) rows.push({ move: 'Sell', href: 'sell', what: itemCell(sl.i), how: `Now ${money(sl.now)} ${where(sl.h)}, usually ${money(sl.usual)}`, gold: pctText(sl.change), unit: 'above usual' });
   view().setAttribute('aria-busy', 'false');
