@@ -1,5 +1,5 @@
-// Pulls the WoW Forever auction houses for one ruleset (PvP by default), finds bargains and
-// writes static JSON for the site into site/data/. Price history lives in store/history.json.
+// Pulls every WoW Forever auction house (all rulesets list the same 15), works out gold-making
+// opportunities and writes static JSON for the site into site/data/. Price history lives in store/history.json.
 //
 //   node scripts/build.mjs            (reads credentials from .env)
 import fs from 'node:fs';

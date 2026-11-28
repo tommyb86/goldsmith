@@ -1,4 +1,4 @@
-// Turns raw listings into bargains.
+// Turns raw listings into gold-making opportunities.
 //
 // Prices are in copper. A "key" is an item id, plus its bonus list for gear with random
 // enchants ("of the Bear" etc.), so those variants are priced separately.

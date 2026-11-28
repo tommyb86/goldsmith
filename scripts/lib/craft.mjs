@@ -10,6 +10,15 @@ export const GATHER = {
   Cooking: 'cook', Elemental: 'elem', Enchanting: 'ench',
 };
 
+// Rough recipe tier: the crafted item's level, or its highest-level trade-good material (a Mageweave
+// bolt marks a Mageweave recipe even when the result is low level). Level 1 means unknown in the API.
+const lv = it => (it && it.l > 1 ? it.l : 0);
+export function recipeLevel(r, catalog) {
+  let l = lv(catalog.get(r.c));
+  for (const [id] of r.r) { const it = catalog.get(id); if (it?.c === 7) l = Math.max(l, lv(it)); }
+  return l;
+}
+
 export function computeCrafts({ recipes, houses, itemGroups, catalog, spd }) {
   const byOutput = new Map();
   for (const r of recipes) {
@@ -83,7 +92,7 @@ export function computeCrafts({ recipes, houses, itemGroups, catalog, spd }) {
       if (profit < 100 || profit / rc.cost < 0.05) continue;
       out.push({
         h: h.id, i: r.c, r: r.id, rn: r.n, p: r.p, cq: r.cq, cost: rc.cost, sell, each, via,
-        profit, margin: +(profit / rc.cost).toFixed(3), n: E?.length || 0, cd: isCooldown(r) ? 1 : 0, spd: spd(h.id, r.c), mats: rc.mats,
+        profit, margin: +(profit / rc.cost).toFixed(3), n: E?.length || 0, cd: isCooldown(r) ? 1 : 0, lvl: recipeLevel(r, catalog), spd: spd(h.id, r.c), mats: rc.mats,
       });
     }
   }

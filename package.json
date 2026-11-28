@@ -2,7 +2,7 @@
   "name": "bargain-hunter",
   "private": true,
   "type": "module",
-  "description": "WoW Forever auction house bargain finder",
+  "description": "Gold making for WoW Forever: crafting, farming, flipping and timing from the auction house API",
   "engines": { "node": ">=20" },
   "scripts": {
     "build": "node scripts/build.mjs",

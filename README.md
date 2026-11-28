@@ -1,7 +1,7 @@
-# Bargain Hunter
+# Goldsmith
 
-Auction house bargains for **WoW Forever, US, PvP ruleset**. Every hour it reads every listing on the
-PvP auction houses through Blizzard's Game Data API and sorts out:
+Gold making for **WoW Forever, US**. Every hour it reads every listing on every auction house through
+Blizzard's Game Data API and works out what to craft, what to farm, what to flip and when to sell:
 
 - **Under vendor**: buyouts (and bids ending soon) below what a vendor pays. Guaranteed profit.
 - **Under market**: listings at least 30% below the going rate. The reference is the lowest of the same
@@ -28,10 +28,11 @@ PvP auction houses through Blizzard's Game Data API and sorts out:
 ## How the API is shaped for WoW Forever
 
 WoW Forever has no realms. The API exposes `ruleset/{id}/auctions` in the `dynamic-forever-us`
-namespace instead of connected realms. The PvP ruleset (id 1) lists 15 auction houses, which come in
-5 sets of Alliance, Horde and Blackwater. Each set is treated as one "area". Two areas are much busier
-than the others and one is empty. Which area is yours isn't in the API, so the site lets you pick
-(it remembers your choice).
+namespace instead of connected realms. Every ruleset lists the same 15 auction houses, in
+5 sets of Alliance, Horde and Blackwater, and returns the same data for each. Each set is one ruleset's
+economy: by Alliance house id, 110 PvP, 111 Normal, 112 Hardcore (empty until it opens), 119 RP and
+123 RP-PvP. That mapping comes from the community, not the API. The site defaults to PvP and remembers
+your choice.
 
 ## Hosting: GitHub Pages plus a scheduled GitHub Action
 

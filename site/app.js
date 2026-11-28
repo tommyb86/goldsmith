@@ -1,10 +1,14 @@
-// Bargain Hunter: reads the static JSON in ./data and renders the deal ledgers.
+// Goldsmith: reads the static JSON in ./data and renders the gold-making ledgers.
 const DATA = './data';
 const PAGE = 100;
 const TIME_LEFT = ['under 30m', '30m to 2h', '2h to 8h', '8h to 24h'];
 const FACTION_NAME = { alliance: 'Alliance', horde: 'Horde', blackwater: 'Blackwater' };
 const QUALITY_NAME = ['Poor', 'Common', 'Uncommon', 'Rare', 'Epic', 'Legendary'];
-const SOURCE_NAME = { own: 'this house', region: 'other areas', hist: 'its 7-day history' };
+const SOURCE_NAME = { own: 'this house', region: 'the other rulesets', hist: 'its 7-day history' };
+// The API lists the same 15 houses under every ruleset, as five Alliance/Horde/Blackwater sets. Each
+// set is one ruleset's economy (community-mapped, keyed by its Alliance house id; not in the API itself).
+const RULESET_OF = { 110: 'PvP', 111: 'Normal', 112: 'Hardcore', 119: 'RP', 123: 'RP-PvP' };
+const rulesetName = a => RULESET_OF[Math.min(...a.houses.map(h => h.id))] || `Set ${a.id}`;
 const MAT_SOURCE = ['auction house', 'vendor', 'craft it'];
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const GATHER_NAME = { herb: 'Herbs', mine: 'Ore, stone and bars', skin: 'Leather and hides', cloth: 'Cloth', cook: 'Meat and fish', elem: 'Elemental', ench: 'Enchanting mats' };
@@ -21,7 +25,43 @@ const S = {
   area: null, faction: 'all', tab: 'vendor', params: new URLSearchParams(),
   deals: new Map(), index: new Map(), shards: new Map(),
   limit: PAGE, watch: store.get('bh.watch', {}),
+  me: store.get('bh.me', null), // your character: { level, cls, p1, s1, p2, s2, cook, aid }
 };
+
+// ---------- your character ----------
+const PROFESSIONS = ['Alchemy', 'Blacksmithing', 'Enchanting', 'Engineering', 'Herbalism', 'Leatherworking', 'Mining', 'Skinning', 'Tailoring'];
+const CLASSES = ['Druid', 'Hunter', 'Mage', 'Paladin', 'Priest', 'Rogue', 'Shaman', 'Warlock', 'Warrior'];
+const GATHER_PROF = { Herbalism: 'herb', Mining: 'mine', Skinning: 'skin', Enchanting: 'ench' };
+// Profession -> skill. A blank skill is taken as 5 per character level, the usual pace when levelling with it.
+function myProfs() {
+  const me = S.me; if (!me) return {};
+  const guess = Math.min(300, (me.level || 1) * 5);
+  const out = {};
+  if (me.p1) out[me.p1] = me.s1 || guess;
+  if (me.p2) out[me.p2] = me.s2 || guess;
+  if (me.cook) out.Cooking = me.cook;
+  if (me.aid) out['First Aid'] = me.aid;
+  return out;
+}
+// The recipe API has no skill requirement, so it's estimated from the crafted item's level
+// (checked against known tailoring and leatherworking recipes; usually within 15 points).
+const craftSkill = l => Math.max(1, (l - 8) * 5);
+// Gathering: vanilla's skinning rule, mob level -> skill, with the material's item level as the mob level.
+const gatherSkill = l => l <= 20 ? Math.max(1, (l - 10) * 10) : l * 5;
+function canCraft(d) { const sk = myProfs()[d.p]; return sk != null && d.lvl > 0 && craftSkill(d.lvl) <= sk + 15; }
+function canFarm(d) {
+  if (!S.me) return true;
+  if (!(d.lvl > 1) || d.lvl > (S.me.level || 60) + 5) return false; // level 1 means the API doesn't know
+  const prof = Object.keys(GATHER_PROF).find(p => GATHER_PROF[p] === d.g);
+  if (!prof) return true; // cloth, meat and elementals drop for anyone
+  const sk = myProfs()[prof];
+  if (sk == null) return false;
+  return d.g === 'ench' || gatherSkill(d.lvl || 0) <= sk + 10;
+}
+function meLabel() {
+  const me = S.me; if (!me) return 'Your character';
+  return `Level ${me.level}${me.cls ? ' ' + me.cls.toLowerCase() : ''}`;
+}
 
 // ---------- formatting ----------
 function money(c, extra = '') {
@@ -104,6 +144,34 @@ function bars(values, labels, { title, fmt = v => v, top = 3 } = {}) {
   return `<div class="bars" role="img" aria-label="${esc(title)}"><div class="bars__plot">${cols}</div><div class="bars__axis" aria-hidden="true">${axis}</div></div>`;
 }
 
+// How likely a resale actually happens, from units sold a day (unknown counts as fairly likely).
+const liq = spd => spd == null ? 0.7 : spd >= 2 ? 1 : spd >= 0.5 ? 0.85 : spd > 0 ? 0.6 : 0.3;
+const qtyName = d => `${d.q > 1 ? d.q.toLocaleString('en-US') + ' × ' : ''}${esc(item(d.i).name)}`;
+const where = id => `on ${FACTION_NAME[house(id).faction]}`;
+
+function pickCard(tab, d, { compact = false, link = '' } = {}) {
+  if (!d || !tab.pick) return '';
+  const it = item(d.i);
+  const [label, value] = tab.pick.num(d);
+  const title = typeof tab.pick.title === 'function' ? tab.pick.title() : tab.pick.title;
+  return `<section class="pick${compact ? ' pick--compact' : ''}" aria-label="${esc(title)}">
+    <img class="pick__icon" src="${iconUrl(it.icon)}" alt="" width="56" height="56" loading="lazy">
+    <div class="pick__body">
+      <h2 class="pick__title">${esc(title)}</h2>
+      <p class="pick__item"><button type="button" class="item__name q${it.q}" data-open="${d.i}">${esc(it.name)}</button></p>
+      <p class="pick__say">${tab.pick.say(d)}</p>
+      ${link}
+    </div>
+    <div class="pick__side"><dl class="pick__num"><dt>${label}</dt><dd>${value}</dd></dl>${rowActions(d.i)}</div>
+  </section>`;
+}
+function bestOf(tab, rows) {
+  if (!tab.pick || !rows.length) return null;
+  let best = null, top = -Infinity;
+  for (const d of rows) { const v = tab.pick.score(d); if (v > top) { top = v; best = d; } }
+  return top > 0 ? best : null;
+}
+
 function confCell(d) {
   const src = d.src ? Object.keys(d.src).map(k => SOURCE_NAME[k]).join(', ') : '';
   const n = d.conf || 1;
@@ -131,7 +199,13 @@ async function shard(kind, id) {
 // ---------- tabs ----------
 const TABS = {
   vendor: {
-    title: 'Buyouts under vendor price',
+    title: 'Vendor flips',
+    pick: {
+      title: 'Easiest money right now',
+      score: d => d.profit,
+      say: d => `Buy ${qtyName(d)} ${where(d.h)} for ${money(d.cost)}${d.kind === 'bid' ? ' (a bid, so you could be outbid)' : ''} and sell to any vendor for ${money(d.value)}. No risk.`,
+      num: d => ['Profit', money(d.profit, 'money--big')],
+    },
     lead: 'Buy these, sell them to any vendor, keep the difference. No risk and no waiting, but the margins are small.',
     filters: ['q', 'minProfit', 'quality', 'cls', 'kind', 'group'],
     defaults: { minProfit: 0, kind: 'all', group: '1' },
@@ -150,8 +224,14 @@ const TABS = {
     prep: d => ({ ...d, disc: 1 - d.cost / d.value }),
   },
   snipe: {
-    title: 'Listings far below market',
-    lead: 'Each listing is compared with the going rate on its own house, in the other areas and, once the site has a week of history, its own past. The lowest of those is the reference, so profit is on the cautious side.',
+    title: 'Snipes: listings far below market',
+    pick: {
+      title: 'Best snipe',
+      score: d => d.profit * liq(d.spd) * ((d.conf || 1) >= 2 ? 1 : 0.6),
+      say: d => `Buy ${qtyName(d)} ${where(d.h)} at ${money(d.unit)} each, ${Math.round(d.disc * 100)}% under the going rate of ${money(d.ref)}. Relist just under the going rate.${d.spd ? ` About ${spdCell(d.spd)} sell a day there.` : ''}`,
+      num: d => ['Profit after cut', money(d.profit, 'money--big')],
+    },
+    lead: 'Each listing is compared with the going rate on its own house, in the other rulesets and, once the site has a week of history, its own past. The lowest of those is the reference, so profit is on the cautious side.',
     filters: ['q', 'minProfit', 'minDisc', 'conf', 'minSpd', 'quality', 'cls', 'group'],
     defaults: { minProfit: 1, minDisc: 30, conf: '2', group: '1' },
     sort: { key: 'profit', dir: -1 },
@@ -171,6 +251,12 @@ const TABS = {
   },
   bids: {
     title: 'Cheap bids ending soon',
+    pick: {
+      title: 'Best bid',
+      score: d => d.profit,
+      say: d => `Bid ${money(d.next)} on ${qtyName(d)} ${where(d.h)} before it ends (${TIME_LEFT[d.t] || 'soon'} left). Its going rate is ${money(d.ref * d.q)}.`,
+      num: d => ['Profit after cut', money(d.profit, 'money--big')],
+    },
     lead: 'Auctions with under two hours left where the next bid is well under market. Bids can be beaten, so treat these as chances, not sure things.',
     filters: ['q', 'minProfit', 'quality', 'cls'],
     defaults: { minProfit: 0 },
@@ -188,8 +274,14 @@ const TABS = {
     ],
   },
   arb: {
-    title: 'Price gaps between houses',
-    lead: 'The same item is cheaper on one house in your area than another. Buy the cheap stock and relist where it sells for more, priced just under the cheapest listing there and after that house\'s cut. Moving goods between Alliance and Horde needs a friend or an alt on the other side, or a trip through Blackwater.',
+    title: 'Faction flips',
+    pick: {
+      title: 'Best flip between houses',
+      score: d => d.profit * liq(d.spd),
+      say: d => `Buy ${qtyName(d)} ${where(d.from)} (about ${money(d.avg)} each) and list them ${where(d.to)} at ${money(d.sell)} each.`,
+      num: d => ['Profit after cut', money(d.profit, 'money--big')],
+    },
+    lead: 'The same item is cheaper on one house in your ruleset than another. Buy the cheap stock and relist where it sells for more, priced just under the cheapest listing there and after that house\'s cut. Moving goods between Alliance and Horde needs a friend or an alt on the other side, or a trip through Blackwater.',
     filters: ['q', 'minProfit', 'route', 'minSpd', 'quality', 'cls'],
     defaults: { minProfit: 5, route: 'all' },
     sort: { key: 'profit', dir: -1 },
@@ -214,7 +306,15 @@ const TABS = {
     prep: d => ({ ...d, avg: d.cost / d.q, disc: 1 - d.cost / d.q / d.sell }),
   },
   movers: {
-    title: 'Prices that moved',
+    title: 'Price moves',
+    pick: {
+      title: 'Biggest price move',
+      score: d => Math.abs(d.usual - d.now) * liq(d.spd),
+      say: d => d.change < 0
+        ? `Now ${money(d.now)} ${where(d.h)}, usually ${money(d.usual)}. Stock up if you use it, or buy to resell once it recovers.`
+        : `Now ${money(d.now)} ${where(d.h)}, usually ${money(d.usual)}. If you hold any, this is the time to sell.`,
+      num: d => ['Change', pctText(d.change)],
+    },
     lead: 'Items now priced well off their own 7-day typical price on the same house. A crash can be a buying window; a spike can be a time to sell what you hold.',
     filters: ['q', 'dir', 'quality', 'cls'],
     defaults: { dir: 'down' },
@@ -233,11 +333,18 @@ const TABS = {
   },
   craft: {
     title: 'What to craft for profit',
+    pick: {
+      title: () => S.me ? 'Best thing for you to craft' : 'Best thing to craft',
+      score: d => d.profit * liq(d.spd) * (d.cd ? 0.7 : 1),
+      say: d => `${esc(d.p)}${d.cd ? ' (daily cooldown)' : ''}. Materials cost ${money(d.cost)} ${where(d.h)}; it sells for ${money(d.each)}${d.via === 'vendor' ? ' to a vendor' : ''}. You'll need ${d.mats.map(m => `${m[1]} × ${esc(item(m[0]).name)}`).join(', ')}.`,
+      num: d => ['Profit each craft', money(d.profit, 'money--big')],
+    },
     lead: 'Every recipe priced on each house: materials at the cheapest of the auction house, a vendor, or crafting them yourself, against what the result sells for after the cut. Check the sold-a-day column before making a stack of anything.',
-    filters: ['q', 'minProfit', 'prof', 'minSpd', 'cd', 'quality'],
-    defaults: { minProfit: 1, prof: '', cd: '1' },
+    filters: ['q', 'mine', 'minProfit', 'prof', 'minSpd', 'cd', 'quality'],
+    get defaults() { return { minProfit: 1, prof: '', cd: '1', mine: S.me ? '1' : '0' }; },
+    mineLabel: 'Only what I can make',
     sort: { key: 'profit', dir: -1 },
-    filter: (d, p) => (!p.get('prof') || d.p === p.get('prof')) && (p.get('cd') === '1' || !d.cd),
+    filter: (d, p) => (!p.get('prof') || d.p === p.get('prof')) && (p.get('cd') === '1' || !d.cd) && (p.get('mine') !== '1' || canCraft(d)),
     columns: [
       { key: 'name', label: 'Makes', render: d => itemCell(d.i).replace(/<span class="item__sub">[^<]*/, `<span class="item__sub">${esc(d.p)}${d.cq !== 1 ? `, makes ${d.cq}` : ''}${d.cd ? ', daily cooldown' : ''}`), sortVal: d => item(d.i).name },
       { key: 'h', label: 'House', render: d => houseTag(d.h), cls: 'hide-sm' },
@@ -248,17 +355,27 @@ const TABS = {
       { key: 'profit', label: 'Profit', r: 1, render: d => money(d.profit, 'money--profit') },
       spdCol(''),
       { key: 'n', label: 'Listed', r: 1, render: d => d.n || '<span class="muted">none</span>', cls: 'hide-md' },
+      { key: 'lvl', label: 'Skill, roughly', r: 1, render: d => d.lvl ? `${craftSkill(d.lvl)}` : '<span class="muted">unknown</span>', sortVal: d => d.lvl || 0, cls: 'hide-md' },
     ],
     tally: rows => [['Recipes in profit', rows.length.toLocaleString('en-US')], ['Best profit', money(Math.max(0, ...rows.map(d => d.profit)), 'money--big')]],
     exportNames: rows => rows.slice(0, 40).flatMap(d => d.mats.filter(m => m[3] === 0).map(m => item(m[0]).name)),
   },
   farm: {
     title: 'What to farm',
+    pick: {
+      title: () => S.me ? 'Best thing for you to farm' : 'Best thing to farm',
+      score: d => d.gpd ?? d.m * Math.min(d.n, 20) * 0.05,
+      say: d => d.gpd != null
+        ? `${esc(GATHER_NAME[d.g])}. About ${money(d.gpd)} of it changes hands a day ${where(d.h)}, at ${money(d.m)} each.${d.trend != null ? ` Price is ${pctText(d.trend)} on its week.` : ''}`
+        : `${esc(GATHER_NAME[d.g])}. Sells for ${money(d.m)} each ${where(d.h)}, with ${d.qty.toLocaleString('en-US')} listed.`,
+      num: d => d.gpd != null ? ['Traded a day', money(d.gpd, 'money--big')] : ['Each', money(d.m, 'money--big')],
+    },
     lead: 'Gathered materials ranked by how much gold changes hands for them each day. A high price with nothing selling is a trap; steady sellers are what pay for your time.',
-    filters: ['q', 'gather', 'raw', 'minSpd'],
-    defaults: { gather: '', raw: '1' },
+    filters: ['q', 'mine', 'gather', 'raw', 'minSpd'],
+    get defaults() { return { gather: '', raw: '1', mine: S.me ? '1' : '0' }; },
+    mineLabel: 'Only what I can gather',
     get sort() { return { key: (S.meta?.salesHours || 0) >= 6 ? 'gpd' : 'value', dir: -1 }; },
-    filter: (d, p) => (!p.get('gather') || d.g === p.get('gather')) && (p.get('raw') !== '1' || !d.crafted),
+    filter: (d, p) => (!p.get('gather') || d.g === p.get('gather')) && (p.get('raw') !== '1' || !d.crafted) && (p.get('mine') !== '1' || canFarm(d)),
     prep: d => ({ ...d, value: d.m * d.qty }),
     columns: [
       { key: 'name', label: 'Item', render: d => itemCell(d.i).replace(/<span class="item__sub">[^<]*/, `<span class="item__sub">${esc(GATHER_NAME[d.g])}${d.lvl ? `, item level ${d.lvl}` : ''}`), sortVal: d => item(d.i).name },
@@ -278,7 +395,13 @@ const TABS = {
   },
   when: {
     title: 'When to sell',
-    lead: 'When buyers in your area are on, and which items fetch more on certain days. Hours are in your local time; days follow US Eastern time.',
+    pick: {
+      title: 'Biggest weekday swing',
+      score: d => d.profit,
+      say: d => `Sell on ${DAYS[d.best]}, buy on ${DAYS[d.worst]}: the price moves about ${Math.round(d.swing * 100)}% across the week.${d.peak != null ? ` Buyers are busiest ${fmtHour(localHour(d.peak))} to ${fmtHour(localHour(d.peak + 3))} your time.` : ''}`,
+      num: d => ['Swing', `${Math.round(d.swing * 100)}%`],
+    },
+    lead: 'When buyers in your ruleset are on, and which items fetch more on certain days. Hours are in your local time; days follow US Eastern time.',
     source: 'timing',
     filters: ['q', 'minSpd'],
     defaults: {},
@@ -301,6 +424,94 @@ const TABS = {
   },
 };
 
+// The best pick from each tab, with each tab's default filters, for the overview.
+function bestForTab(key, data) {
+  const tab = TABS[key];
+  const saved = S.params; S.params = new URLSearchParams();
+  try {
+    let rows = ((tab.source ? data.items : data[key]) || []).map(d => tab.prep ? tab.prep(d) : d);
+    rows = applyFilters(tab, rows);
+    if (tab.filters.includes('group') && param('group', tab) === '1') rows = groupRows(rows);
+    return { best: bestOf(tab, rows), n: rows.length };
+  } finally { S.params = saved; }
+}
+function busiestWindow(hours) {
+  const hrs = Array(24).fill(0);
+  hours.forEach((v, utc) => { hrs[localHour(utc)] += v; });
+  let best = -1, at = 0;
+  for (let i = 0; i < 24; i++) { const v = hrs[i] + hrs[(i + 1) % 24] + hrs[(i + 2) % 24]; if (v > best) { best = v; at = i; } }
+  return best > 0 ? at : null;
+}
+async function renderYou() {
+  $('#filters').hidden = true;
+  const me = S.me;
+  setIntro(me ? `Gold for your level ${me.level}${me.cls ? ' ' + me.cls.toLowerCase() : ''}` : 'Where the gold is right now',
+    me ? 'The single best move on each tab, filtered to what you can craft and gather. Open a tab for the full list.' : 'The single best move on each tab. Tell the site about your character and crafting and farming narrow to what you can actually do.');
+  loading();
+  let deals, timing;
+  try { [deals, timing] = await Promise.all([areaFile('deals'), areaFile('timing').catch(() => null)]); } catch (e) { return showError(e); }
+  const cards = [];
+  const order = me ? ['craft', 'farm', 'snipe', 'vendor', 'arb', 'bids', 'movers'] : ['vendor', 'snipe', 'craft', 'farm', 'arb', 'bids', 'movers'];
+  let total = 0;
+  for (const key of order) {
+    const { best, n } = bestForTab(key, deals);
+    if (!best) continue;
+    total += best.profit || 0;
+    cards.push(pickCard(TABS[key], best, { compact: true, link: `<a class="pick__link" href="#/${key}">See all ${n.toLocaleString('en-US')} on ${esc(document.querySelector(`#tabs a[data-tab="${key}"]`)?.textContent.replace(/\d.*$/, '').trim() || key)}</a>` }));
+  }
+  // per gathering profession you have: the best material of that kind
+  if (me) {
+    for (const [prof, g] of Object.entries(GATHER_PROF)) {
+      if (!(prof in myProfs()) || g === 'ench') continue;
+      const rows = (deals.farm || []).map(TABS.farm.prep).filter(d => d.g === g && !d.crafted && canFarm(d) && (S.faction === 'all' || house(d.h).faction === S.faction));
+      const best = bestOf(TABS.farm, rows);
+      if (best) cards.push(pickCard({ ...TABS.farm, pick: { ...TABS.farm.pick, title: `Best ${prof.toLowerCase()} material for you` } }, best, { compact: true, link: `<a class="pick__link" href="#/farm?gather=${g}">All ${esc(GATHER_NAME[g].toLowerCase())}</a>` }));
+    }
+  }
+  const peak = timing ? busiestWindow(timing.hours) : null;
+  const meCard = me
+    ? `<section class="panel me-card"><h2>${esc(meLabel())}</h2><p>${Object.entries(myProfs()).map(([p, sk]) => `${esc(p)} ${sk}`).join(', ') || 'No professions set'}. Skills left blank count as 5 per level.</p><button type="button" class="btn btn--ghost" data-me>Edit character</button></section>`
+    : `<section class="panel me-card"><h2>Set your character</h2><p>Your level and professions narrow crafting and farming to what you can do.</p><button type="button" class="btn btn--primary" data-me>Set your character</button></section>`;
+  const timeCard = `<section class="panel me-card"><h2>When to post</h2><p>${peak != null ? `Buyers on your ruleset spend the most from ${fmtHour(peak)} to ${fmtHour((peak + 3) % 24)} your time. List just before then.` : 'Needs a few hours of sales data; check back later today.'}</p><a class="btn btn--ghost" href="#/when">When to sell</a></section>`;
+  setIntro($('#tab-title').textContent, $('#tab-lead').textContent, [['Top picks', cards.length], ['Their combined profit', money(total, 'money--big')]]);
+  view().setAttribute('aria-busy', 'false');
+  view().innerHTML = `<div class="you-side">${meCard}${timeCard}</div><div class="picks">${cards.join('') || stateBox('empty', 'Nothing stands out right now', 'Try another faction, or check back after the next hourly update.')}</div>`;
+}
+
+// ---------- character form (in the drawer) ----------
+function openMe() {
+  const me = S.me || {};
+  const drawer = $('#drawer'), body = $('#drawer-body');
+  S.lastFocus = document.activeElement;
+  drawer.hidden = false;
+  const opt = (list, v) => '<option value="">None</option>' + list.map(x => `<option${x === v ? ' selected' : ''}>${x}</option>`).join('');
+  body.innerHTML = `<form class="detail me-form" id="me-form">
+    <h2 id="drawer-title">Your character</h2>
+    <p class="detail__meta">Saved in this browser only. It narrows crafting and farming to what you can do.</p>
+    <div class="me-grid">
+      <label class="field"><span class="field__label">Level</span><input class="input input--num" name="level" type="number" min="1" max="60" required value="${me.level || ''}"></label>
+      <label class="field"><span class="field__label">Class</span><select class="select" name="cls">${opt(CLASSES, me.cls)}</select></label>
+      <label class="field"><span class="field__label">First profession</span><select class="select" name="p1">${opt(PROFESSIONS, me.p1)}</select></label>
+      <label class="field"><span class="field__label">Its skill</span><input class="input input--num" name="s1" type="number" min="1" max="300" placeholder="guess" value="${me.s1 || ''}"></label>
+      <label class="field"><span class="field__label">Second profession</span><select class="select" name="p2">${opt(PROFESSIONS, me.p2)}</select></label>
+      <label class="field"><span class="field__label">Its skill</span><input class="input input--num" name="s2" type="number" min="1" max="300" placeholder="guess" value="${me.s2 || ''}"></label>
+      <label class="field"><span class="field__label">Cooking skill</span><input class="input input--num" name="cook" type="number" min="1" max="300" placeholder="none" value="${me.cook || ''}"></label>
+      <label class="field"><span class="field__label">First Aid skill</span><input class="input input--num" name="aid" type="number" min="1" max="300" placeholder="none" value="${me.aid || ''}"></label>
+    </div>
+    <p class="chart-note">Leave a skill blank and it's taken as 5 per level (145 at level 29). The site can't read your character from the game, so set it here.</p>
+    <div class="detail__actions"><button type="submit" class="btn btn--primary">Save</button>${S.me ? '<button type="button" class="btn btn--ghost" id="me-clear">Forget my character</button>' : ''}</div>
+  </form>`;
+  body.querySelector('input[name="level"]').focus();
+}
+function saveMe(form) {
+  const f = new FormData(form);
+  const num = k => { const v = parseInt(f.get(k), 10); return v > 0 ? v : null; };
+  S.me = { level: Math.min(60, num('level') || 1), cls: f.get('cls') || '', p1: f.get('p1') || '', s1: num('s1'), p2: f.get('p2') || '', s2: num('s2'), cook: num('cook'), aid: num('aid') };
+  store.set('bh.me', S.me);
+  $('#me-btn').textContent = meLabel();
+  closeItem(); toast('Saved your character'); render();
+}
+
 function whenCharts(t) {
   const days = S.meta.timingDays || 0;
   const hrs = Array(24).fill(0);
@@ -309,7 +520,7 @@ function whenCharts(t) {
   const dayChart = bars(t.days, DAYS.map(d => d.slice(0, 3)), { title: 'Gold spent on the auction house per weekday', fmt: v => moneyText(v) + ' a day', top: 2 });
   const ranked = t.price.map((p, i) => ({ p, i })).filter(x => x.p != null).sort((a, b) => b.p - a.p);
   const priceLine = ranked.length === 7
-    ? `<p class="chart-note">Prices across the area run highest on ${DAYS[ranked[0].i]} (${pctText(ranked[0].p - 1)}) and lowest on ${DAYS[ranked[6].i]} (${pctText(ranked[6].p - 1)}) against their weekly typical price.</p>`
+    ? `<p class="chart-note">Prices across your ruleset run highest on ${DAYS[ranked[0].i]} (${pctText(ranked[0].p - 1)}) and lowest on ${DAYS[ranked[6].i]} (${pctText(ranked[6].p - 1)}) against their weekly typical price.</p>`
     : '';
   const wait = days < 1 ? 'Sell-through tracking has just started, so these charts fill in over the next day.'
     : days < 14 ? `Built from ${days} day${days === 1 ? '' : 's'} of sales so far; they settle down after a couple of weeks.` : '';
@@ -322,7 +533,7 @@ function whenCharts(t) {
 // ---------- URL state ----------
 function readHash() {
   const [path, qs] = location.hash.replace(/^#\/?/, '').split('?');
-  S.tab = path || 'vendor';
+  S.tab = path || 'you';
   S.params = new URLSearchParams(qs || '');
 }
 function writeHash(replace = true) {
@@ -357,6 +568,9 @@ function filterBar(tab, rows) {
   }
   if (has('gather')) parts.push(`<label class="field"><span class="field__label">Gathered by</span><select class="select" data-p="gather"><option value="">Anything</option>${Object.entries(GATHER_NAME).map(([k, n]) => `<option value="${k}"${param('gather') === k ? ' selected' : ''}>${n}</option>`).join('')}</select></label>`);
   if (has('raw')) parts.push(`<label class="check"><input type="checkbox" data-p="raw" ${param('raw') === '1' ? 'checked' : ''}> Raw materials only</label>`);
+  if (has('mine')) parts.push(S.me
+    ? `<label class="check"><input type="checkbox" data-p="mine" ${param('mine') === '1' ? 'checked' : ''}> ${tab.mineLabel} <span class="muted">(${esc(meLabel().toLowerCase())})</span></label>`
+    : '<button type="button" class="btn btn--ghost" data-me>Set your character to filter this</button>');
   if (has('cd')) parts.push(`<label class="check"><input type="checkbox" data-p="cd" ${param('cd') === '1' ? 'checked' : ''}> Include daily cooldowns</label>`);
   if (has('quality')) parts.push(`<label class="field"><span class="field__label">Quality</span><select class="select" data-p="quality">
       <option value="">Any</option>${[1, 2, 3, 4].map(q => `<option value="${q}"${param('quality') === String(q) ? ' selected' : ''}>${QUALITY_NAME[q]} or better</option>`).join('')}</select></label>`);
@@ -427,11 +641,12 @@ async function renderDealTab() {
   let data;
   try { data = await areaFile(tab.source || 'deals'); } catch (e) { return showError(e); }
   let rows = ((tab.source ? data.items : data[S.tab]) || []).map(d => tab.prep ? tab.prep(d) : d);
-  const above = tab.above ? tab.above(data) : '';
+  let above = tab.above ? tab.above(data) : '';
   filters.hidden = false;
   filters.innerHTML = filterBar(tab, rows);
   rows = applyFilters(tab, rows);
   if (tab.filters.includes('group') && param('group') === '1') rows = groupRows(rows);
+  above = pickCard(tab, bestOf(tab, rows)) + above;
 
   const sortKey = S.params.get('sort') || tab.sort.key;
   const dir = S.params.get('dir_') ? +S.params.get('dir_') : tab.sort.dir;
@@ -482,8 +697,8 @@ const areaHouses = () => S.meta.areas.find(a => a.id === S.area).houses.filter(h
 async function renderSearch() {
   const q = (S.params.get('q') || '').trim();
   $('#filters').hidden = true;
-  setIntro(q ? `Items matching “${q}”` : 'Look up an item', 'Lowest buyout on each house in your area. Open an item for every listing and its price history.');
-  if (q.length < 2) { view().innerHTML = stateBox('empty', 'Type at least two letters', 'Search covers every item listed in your area right now.'); return; }
+  setIntro(q ? `Items matching “${q}”` : 'Look up an item', 'Lowest buyout on each house in your ruleset. Open an item for every listing and its price history.');
+  if (q.length < 2) { view().innerHTML = stateBox('empty', 'Type at least two letters', 'Search covers every item listed on your ruleset right now.'); return; }
   loading();
   let index;
   try { index = await areaFile('index'); } catch (e) { return showError(e); }
@@ -491,14 +706,14 @@ async function renderSearch() {
   const ids = Object.keys(index).map(Number).filter(id => item(id).name.toLowerCase().includes(needle))
     .sort((a, b) => item(a).name.length - item(b).name.length || item(a).name.localeCompare(item(b).name)).slice(0, 200);
   view().setAttribute('aria-busy', 'false');
-  if (!ids.length) { view().innerHTML = stateBox('empty', 'Not on the auction house', `Nothing called “${q}” is listed in this area right now. Try part of the name.`); return; }
+  if (!ids.length) { view().innerHTML = stateBox('empty', 'Not on the auction house', `Nothing called “${q}” is listed on your ruleset right now. Try part of the name.`); return; }
   view().innerHTML = `<div class="table-wrap"><table><thead>${summaryHead()}</thead><tbody>${ids.map(id => summaryRow(id, index[id])).join('')}</tbody></table></div>`;
 }
 
 async function renderWatch() {
   $('#filters').hidden = true;
   const ids = Object.keys(S.watch).map(Number);
-  setIntro('Your watchlist', 'Star any item to keep an eye on it. Set a target price and the row lights up when a house in your area lists it at or under that price. Saved in this browser only.',
+  setIntro('Your watchlist', 'Star any item to keep an eye on it. Set a target price and the row lights up when a house on your ruleset lists it at or under that price. Saved in this browser only.',
     [['Watching', ids.length], ['At or under target', '…']]);
   if (!ids.length) { view().setAttribute('aria-busy', 'false'); view().innerHTML = stateBox('empty', 'Nothing watched yet', 'Use the star on any deal or search result to add it here.', '<a class="btn btn--primary" href="#/snipe">Browse deals</a>'); return; }
   loading();
@@ -514,7 +729,7 @@ async function renderWatch() {
     const extra = `<td class="r"><input class="input input--num" type="number" min="0" step="0.01" data-target="${id}" value="${target ? (target / 10000).toFixed(2) : ''}" placeholder="gold" aria-label="Target price in gold for ${esc(item(id).name)}"></td><td>${hit ? '<span class="tag tag--strong">at target</span>' : best ? '' : '<span class="muted">not listed</span>'}</td>`;
     return summaryRow(id, index[id], extra);
   });
-  setIntro('Your watchlist', 'Star any item to keep an eye on it. Set a target price and the row lights up when a house in your area lists it at or under that price. Saved in this browser only.',
+  setIntro('Your watchlist', 'Star any item to keep an eye on it. Set a target price and the row lights up when a house on your ruleset lists it at or under that price. Saved in this browser only.',
     [['Watching', ids.length], ['At or under target', hits]]);
   view().setAttribute('aria-busy', 'false');
   view().innerHTML = `<div class="table-wrap"><table><thead>${summaryHead('<th scope="col" class="r">Target</th><th scope="col"><span class="visually-hidden">Status</span></th>')}</thead><tbody>${rows.join('')}</tbody></table></div>`;
@@ -522,18 +737,19 @@ async function renderWatch() {
 
 function renderGuide() {
   $('#filters').hidden = true;
-  setIntro('How the bargains are found', 'Every hour the site reads every listing on the WoW Forever PvP auction houses, then sorts the bargains into the tabs above.');
+  setIntro('How Goldsmith works', 'Every hour the site reads every listing on WoW Forever\'s US auction houses, then works out where the gold is: what to craft, what to farm, what to flip and when to sell.');
   view().setAttribute('aria-busy', 'false');
   view().innerHTML = `<div class="guide">
     <article><h2>Under vendor</h2><p>A buyout priced below what a vendor pays for the item. Buy it, right-click it into any merchant, and the profit is locked in. Bids under vendor price with under two hours left are listed too.</p></article>
-    <article><h2>Under market</h2><p>The reference price is the lowest of up to three readings: the going rate on the same house without this listing, the median across the other areas, and the house's own 7-day history. The 35th percentile of listed stock, with silly prices trimmed, counts as the going rate.</p><p>Profit takes off the house's cut: 5% on Alliance and Horde, 15% on Blackwater. Listing deposits aren't included.</p></article>
+    <article><h2>Under market</h2><p>The reference price is the lowest of up to three readings: the going rate on the same house without this listing, the median across the other rulesets, and the house's own 7-day history. The 35th percentile of listed stock, with silly prices trimmed, counts as the going rate.</p><p>Profit takes off the house's cut: 5% on Alliance and Horde, 15% on Blackwater. Listing deposits aren't included.</p></article>
     <article><h2>Ending bids</h2><p>Auctions with under two hours left, where the next bid (5% over the current one) is at least 30% under market. Someone can still outbid you.</p></article>
-    <article><h2>House gaps</h2><p>The same item, cheaper on one house in your area than another. The sell price undercuts the cheapest listing there, never above the regional rate, and the quantity never exceeds what that house already lists.</p></article>
-    <article><h2>Crafting</h2><p>Every profession recipe from Blizzard's API, priced on each house. Each material costs the cheapest of its going rate there, a vendor (thread, vials, flux, dyes and the like) or crafting it from its own materials. Transmutes and Mooncloth have cooldowns, so they're never assumed for materials.</p><p>The result's price undercuts the cheapest listing, is capped at 120% of the going rate in the other areas, and loses the house's cut. If a vendor pays more, that's the price used.</p></article>
+    <article><h2>Faction flips</h2><p>The same item, cheaper on one house in your ruleset than another. The sell price undercuts the cheapest listing there, never above the regional rate, and the quantity never exceeds what that house already lists.</p></article>
+    <article><h2>Crafting</h2><p>Every profession recipe from Blizzard's API, priced on each house. Each material costs the cheapest of its going rate there, a vendor (thread, vials, flux, dyes and the like) or crafting it from its own materials. Transmutes and Mooncloth have cooldowns, so they're never assumed for materials.</p><p>The result's price undercuts the cheapest listing, is capped at 120% of the going rate on the other rulesets, and loses the house's cut. If a vendor pays more, that's the price used.</p></article>
     <article><h2>Sold a day</h2><p>Each hourly snapshot is compared with the one before. An auction that disappears with two hours or more left didn't expire, so somebody bought it (or its seller cancelled). A stack that shrank was partly bought. The rate is units over the last seven days.</p><p>It undercounts short auctions, so read it as a comparison between items, not an exact count.</p></article>
     <article><h2>Farming</h2><p>Herbs, ore, leather, cloth, meat, elemental and enchanting materials, ranked by gold traded a day: the going rate times units sold. The week trend compares today's price with the house's own 7-day typical price.</p></article>
     <article><h2>When to sell</h2><p>Sales are grouped by the hour they happened and by weekday, and each item's price is compared with its own week. Weekday patterns need two readings on every day, so they appear after about two weeks.</p></article>
-    <article><h2>Areas</h2><p>WoW Forever has no realms. Blizzard's API lists five sets of Alliance, Horde and Blackwater houses under the PvP ruleset; each set is one area here. Pick yours at the top: it's the one whose listings match what you see in game.</p></article>
+    <article><h2>Top picks and your character</h2><p>Each tab leads with its single best move. Profit is weighed by how often the item sells, so a big margin on something nobody buys drops down the list.</p><p>Your level and professions (saved in your browser) narrow crafting and farming. Recipe skill isn't in Blizzard's API, so it's estimated from the item's level; expect it to be off by about 15 points either way.</p></article>
+    <article><h2>Rulesets</h2><p>WoW Forever has no realms. Each ruleset (PvP, Normal, RP, RP-PvP and Hardcore) has its own Alliance, Horde and Blackwater auction houses, and you can only trade within yours. Blizzard's API lists all 15 houses without saying which ruleset owns which; the mapping used here comes from the community and matches the listing counts (Hardcore isn't open yet, and its houses are empty).</p></article>
     <article><h2>Before you buy</h2><p>Data is up to an hour old, so the cheapest items may already be gone. Random-enchant gear (“of the Bear” and the like) is priced per enchant, but the enchant name isn't in the API, so check it in game.</p></article>
   </div>`;
 }
@@ -546,13 +762,14 @@ function showError(e) {
 
 async function render() {
   readHash();
-  if (!TABS[S.tab] && !['search', 'watch', 'guide'].includes(S.tab)) S.tab = 'vendor';
+  if (!TABS[S.tab] && !['search', 'watch', 'guide', 'you'].includes(S.tab)) S.tab = 'you';
   document.querySelectorAll('#tabs a').forEach(a => {
     if (a.dataset.tab === S.tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
   if (S.tab === 'search') return renderSearch();
   if (S.tab === 'watch') return renderWatch();
   if (S.tab === 'guide') return renderGuide();
+  if (S.tab === 'you') return renderYou();
   return renderDealTab();
 }
 
@@ -578,12 +795,12 @@ async function openItem(id) {
     const lrows = (listings || []).filter(l => S.faction === 'all' || house(l[0]).faction === S.faction).sort((a, b) => (a[1] || Infinity) - (b[1] || Infinity)).slice(0, 150).map(l =>
       `<tr><td>${houseTag(l[0])}</td><td class="r">${l[1] ? money(l[1]) : '<span class="muted">bid only</span>'}</td><td class="r">${l[2].toLocaleString('en-US')}</td><td class="r hide-sm">${l[4] ? money(l[4]) : ''}</td><td>${TIME_LEFT[l[5]] || ''}</td></tr>`).join('');
     body.querySelector('.skeleton').outerHTML = `
-      <h3>This area right now</h3>
+      <h3>Your ruleset right now</h3>
       <div class="table-wrap"><table><thead><tr><th scope="col">House</th><th scope="col" class="r">Listings</th><th scope="col" class="r">Qty</th><th scope="col" class="r">Lowest</th><th scope="col" class="r">Market</th><th scope="col" class="r">Sold a day</th></tr></thead><tbody>${statsRows}</tbody></table></div>
       <h3>Market price over time</h3>${chart(hist, hs)}
       ${itemTiming(hist?.T)}
       <h3>Listings, cheapest first</h3>
-      ${lrows ? `<div class="table-wrap"><table><thead><tr><th scope="col">House</th><th scope="col" class="r">Each</th><th scope="col" class="r">Qty</th><th scope="col" class="r hide-sm">Bid</th><th scope="col">Time left</th></tr></thead><tbody>${lrows}</tbody></table></div>` : '<p class="muted">No listings in this area right now.</p>'}`;
+      ${lrows ? `<div class="table-wrap"><table><thead><tr><th scope="col">House</th><th scope="col" class="r">Each</th><th scope="col" class="r">Qty</th><th scope="col" class="r hide-sm">Bid</th><th scope="col">Time left</th></tr></thead><tbody>${lrows}</tbody></table></div>` : '<p class="muted">No listings on your ruleset right now.</p>'}`;
   } catch (e) {
     body.querySelector('.skeleton').outerHTML = stateBox('error', 'Couldn\'t load this item', e.message);
   }
@@ -642,6 +859,8 @@ document.addEventListener('click', e => {
   const t = e.target.closest('button, a');
   if (!t) { if (e.target.id === 'drawer') closeItem(); return; }
   if (t.dataset.open) { openItem(+t.dataset.open); return; }
+  if ('me' in t.dataset || t.id === 'me-btn') { openMe(); return; }
+  if (t.id === 'me-clear') { S.me = null; store.set('bh.me', null); $('#me-btn').textContent = meLabel(); closeItem(); toast('Forgot your character'); render(); return; }
   if (t.dataset.watch) { toggleWatch(+t.dataset.watch); if (S.tab === 'watch' && !t.closest('#drawer')) render(); return; }
   if (t.dataset.copy) { const n = item(+t.dataset.copy).name; copy(n, `Copied “${n}”`); return; }
   if (t.dataset.sort) {
@@ -657,7 +876,7 @@ document.addEventListener('click', e => {
     const tab = TABS[S.tab];
     const names = [...new Set(tab?.exportNames ? tab.exportNames(S.rows || []) : (S.rows || []).slice(0, 300).map(d => item(d.i).name))];
     if (!names.length) { toast('Nothing to copy'); return; }
-    copy(`Bargain Hunter^${names.map(n => `"${n}"`).join('^')}`, `Copied ${names.length} items. In game: Auctionator, Shopping, Import.`);
+    copy(`Goldsmith^${names.map(n => `"${n}"`).join('^')}`, `Copied ${names.length} items. In game: Auctionator, Shopping, Import.`);
     return;
   }
   if (t.closest('#faction') && t.dataset.f) {
@@ -693,6 +912,7 @@ document.addEventListener('input', e => {
     }, 250);
   }
 });
+document.addEventListener('submit', e => { if (e.target.id === 'me-form') { e.preventDefault(); saveMe(e.target); } });
 document.addEventListener('change', e => { if (e.target.dataset.target && S.tab === 'watch') render(); });
 $('#search-form').addEventListener('submit', e => { e.preventDefault(); const q = $('#search').value.trim(); if (q) { S.tab = 'search'; S.params = new URLSearchParams({ q }); writeHash(false); render(); } });
 document.addEventListener('keydown', e => {
@@ -700,7 +920,7 @@ document.addEventListener('keydown', e => {
   if (e.key === '/' && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) { e.preventDefault(); $('#search').focus(); }
 });
 window.addEventListener('hashchange', () => { S.limit = PAGE; if (!$('#drawer').hidden) $('#drawer').hidden = true; render(); });
-$('#area').addEventListener('change', e => { S.area = +e.target.value; store.set('bh.area', S.area); S.limit = PAGE; updateCounts(); render(); });
+$('#area').addEventListener('change', e => { S.area = +e.target.value; store.set('bh.ruleset', rulesetName(S.meta.areas.find(a => a.id === S.area))); S.limit = PAGE; updateCounts(); render(); });
 
 function updateCounts() {
   const a = S.meta.areas.find(x => x.id === S.area);
@@ -716,20 +936,23 @@ async function boot() {
   try {
     [S.meta, S.items] = await Promise.all([getJson('meta.json'), getJson('items.json')]);
   } catch (e) {
-    setIntro('Bargains on the auction house', 'The data files are missing.');
+    setIntro('Gold making for WoW Forever', 'The data files are missing.');
     view().setAttribute('aria-busy', 'false');
     view().innerHTML = stateBox('error', 'No auction data yet', `Run "npm run build" to fetch the auction houses (${e.message}).`, '<button type="button" class="btn btn--primary" onclick="location.reload()">Reload</button>');
     return;
   }
   for (const a of S.meta.areas) for (const h of a.houses) S.houses.set(h.id, { ...h, area: a.id });
   const areas = S.meta.areas.map(a => ({ ...a, total: a.houses.reduce((s, h) => s + h.listings, 0) }));
-  const biggest = [...areas].sort((a, b) => b.total - a.total)[0];
-  const saved = store.get('bh.area', null);
-  S.area = areas.some(a => a.id === saved && a.total) ? saved : biggest.id;
-  $('#area').innerHTML = areas.map(a => `<option value="${a.id}"${a.id === S.area ? ' selected' : ''}${a.total ? '' : ' disabled'}>Area ${a.id}, ${a.total ? `${Math.round(a.total / 1000)}k listings` : 'empty'}</option>`).join('');
+  // Default to PvP; remember the ruleset by name.
+  const saved = store.get('bh.ruleset', 'PvP');
+  const pick = areas.find(a => rulesetName(a) === saved && a.total) || areas.find(a => rulesetName(a) === 'PvP' && a.total) || [...areas].sort((a, b) => b.total - a.total)[0];
+  S.area = pick.id;
+  const order = ['PvP', 'Normal', 'RP-PvP', 'RP', 'Hardcore'];
+  $('#area').innerHTML = [...areas].sort((a, b) => order.indexOf(rulesetName(a)) - order.indexOf(rulesetName(b))).map(a => `<option value="${a.id}"${a.id === S.area ? ' selected' : ''}${a.total ? '' : ' disabled'}>${rulesetName(a)}${a.total ? `, ${Math.round(a.total / 1000)}k listings` : ', not open yet'}</option>`).join('');
   S.faction = store.get('bh.faction', 'all');
   document.querySelectorAll('#faction button').forEach(b => b.setAttribute('aria-checked', b.dataset.f === S.faction));
-  $('#scope').textContent = `WoW Forever, ${S.meta.region} ${S.meta.ruleset.name}`;
+  $('#scope').textContent = `WoW Forever, ${S.meta.region}`;
+  $('#me-btn').textContent = meLabel();
   $('#freshness').textContent = `Auction snapshot from ${new Date(S.meta.snapshot * 1000).toLocaleString()} (${ago(S.meta.snapshot)}). History: ${S.meta.historySnapshots} snapshot${S.meta.historySnapshots === 1 ? '' : 's'} since ${new Date(S.meta.historyFrom * 1000).toLocaleDateString()}.`;
   updateCounts();
   render();

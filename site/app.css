@@ -222,6 +222,30 @@ td.num, td.r { font-variant-numeric: tabular-nums; }
 .chart text { fill: var(--color-muted); font-size: 11px; font-family: var(--font-body); }
 .legend { display: flex; gap: var(--space-md); font-size: var(--text-xs); color: var(--color-muted); margin-top: var(--space-2xs); }
 
+/* ---------- top picks ---------- */
+.pick { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--space-md) var(--space-lg); align-items: start; padding: var(--space-lg); margin-bottom: var(--space-md); color: var(--color-ink); background: color-mix(in oklab, var(--color-accent) 9%, var(--color-paper-2)); border: var(--rule-hair) solid color-mix(in oklab, var(--color-accent) 45%, var(--color-rule)); border-radius: var(--radius-well); }
+.pick__icon { width: 56px; height: 56px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--color-rule); }
+.pick__title { font-size: var(--text-lg); color: var(--color-ink-2); }
+.pick__item { margin-top: var(--space-2xs); }
+.pick__item .item__name { font-size: var(--text-xl); max-width: none; }
+.pick__say { margin-top: var(--space-xs); color: var(--color-ink-2); max-width: 70ch; }
+.pick__say .money { vertical-align: baseline; }
+.pick__link { display: inline-block; margin-top: var(--space-sm); color: var(--color-accent); font-size: var(--text-sm); font-weight: 500; border-radius: 4px; }
+.pick__link:hover { text-decoration-thickness: 2px; }
+.pick__link:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.pick__side { display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-xs); }
+.pick__num { display: flex; flex-direction: column-reverse; align-items: flex-end; gap: var(--space-2xs); margin: 0; }
+.pick__num dt { font-size: var(--text-sm); color: var(--color-muted); }
+.pick__num dd { margin: 0; font-family: var(--font-display); font-size: var(--text-2xl); line-height: 1.1; white-space: nowrap; }
+.pick--compact { margin: 0; padding: var(--space-md); }
+.pick--compact .pick__item .item__name { font-size: var(--text-lg); }
+.pick--compact .pick__num dd { font-size: var(--text-xl); }
+.picks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-md); }
+.you-side { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-md); margin-bottom: var(--space-md); }
+.me-card p { color: var(--color-ink-2); margin-bottom: var(--space-sm); }
+.me-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-sm) var(--space-md); margin-top: var(--space-lg); }
+.me-grid .input--num { width: 100%; }
+
 /* ---------- crafting materials ---------- */
 .mats summary { cursor: pointer; color: var(--color-ink-2); border-radius: 6px; list-style-position: inside; }
 .mats summary:hover { color: var(--color-ink); }
@@ -261,6 +285,7 @@ td.num, td.r { font-variant-numeric: tabular-nums; }
   .tally { flex-wrap: wrap; gap: var(--space-md) var(--space-lg); }
   .guide { grid-template-columns: minmax(0, 1fr); }
   .charts { grid-template-columns: minmax(0, 1fr); }
+  .picks, .you-side { grid-template-columns: minmax(0, 1fr); }
   .hide-md { display: none; }
 }
 @media (max-width: 40rem) {
@@ -271,4 +296,7 @@ td.num, td.r { font-variant-numeric: tabular-nums; }
   .tally dd { font-size: var(--text-xl); }
   .hide-sm { display: none; }
   .item__name { max-width: 16ch; }
+  .pick { grid-template-columns: auto minmax(0, 1fr); }
+  .pick__side { grid-column: 1 / -1; flex-direction: row; justify-content: space-between; align-items: center; }
+  .pick__num { align-items: flex-start; }
 }

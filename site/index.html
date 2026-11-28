@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Bargain Hunter</title>
-<meta name="description" content="Auction house bargains for WoW Forever, US PvP: buyouts under vendor price, listings far below market, profitable crafts, what to farm and when to sell.">
+<title>Goldsmith</title>
+<meta name="description" content="Gold making for WoW Forever, US: what to craft, what to farm, what to flip and when to sell, from every auction house, updated hourly.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://api.fontshare.com/v2/css?f[]=boska@500&display=swap" rel="stylesheet">
@@ -13,19 +13,19 @@
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
-<a class="skip" href="#main">Skip to the deals</a>
+<a class="skip" href="#main">Skip to the content</a>
 
 <header class="topbar">
   <div class="container topbar__inner">
-    <a class="brand" href="#/vendor" aria-label="Bargain Hunter home">
+    <a class="brand" href="#/you" aria-label="Goldsmith home">
       <svg class="brand__mark" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="13" class="brand__coin"/><circle cx="16" cy="16" r="8" class="brand__ring"/></svg>
-      <span class="brand__name">Bargain Hunter</span>
+      <span class="brand__name">Goldsmith</span>
     </a>
     <p class="scope" id="scope">WoW Forever, US</p>
 
     <div class="controls">
       <label class="field field--inline">
-        <span class="field__label">Area</span>
+        <span class="field__label">Ruleset</span>
         <select id="area" class="select"></select>
       </label>
       <div class="seg" role="radiogroup" aria-label="Auction house" id="faction">
@@ -34,6 +34,7 @@
         <button type="button" role="radio" data-f="horde" aria-checked="false">Horde</button>
         <button type="button" role="radio" data-f="blackwater" aria-checked="false">Blackwater</button>
       </div>
+      <button type="button" class="btn btn--ghost" id="me-btn">Your character</button>
       <form class="search" id="search-form" role="search">
         <label class="visually-hidden" for="search">Look up an item</label>
         <svg viewBox="0 0 20 20" aria-hidden="true" class="search__icon"><circle cx="9" cy="9" r="6"/><path d="M13.5 13.5 18 18"/></svg>
@@ -41,24 +42,25 @@
       </form>
     </div>
   </div>
-  <nav class="container tabs" aria-label="Bargain types" id="tabs">
-    <a href="#/vendor" data-tab="vendor">Under vendor</a>
-    <a href="#/snipe" data-tab="snipe">Under market</a>
-    <a href="#/bids" data-tab="bids">Ending bids</a>
-    <a href="#/arb" data-tab="arb">House gaps</a>
-    <a href="#/craft" data-tab="craft">Crafting</a>
-    <a href="#/farm" data-tab="farm">Farming</a>
-    <a href="#/movers" data-tab="movers">Price movers</a>
-    <a href="#/when" data-tab="when">When to sell</a>
+  <nav class="container tabs" aria-label="Ways to make gold" id="tabs">
+    <a href="#/you" data-tab="you">For you</a>
+    <a href="#/craft" data-tab="craft">Craft</a>
+    <a href="#/farm" data-tab="farm">Farm</a>
+    <a href="#/snipe" data-tab="snipe">Snipes</a>
+    <a href="#/vendor" data-tab="vendor">Vendor flips</a>
+    <a href="#/arb" data-tab="arb">Faction flips</a>
+    <a href="#/bids" data-tab="bids">Bids</a>
+    <a href="#/movers" data-tab="movers">Price moves</a>
+    <a href="#/when" data-tab="when">Timing</a>
     <a href="#/watch" data-tab="watch">Watchlist</a>
-    <a href="#/guide" data-tab="guide">How it works</a>
+    <a href="#/guide" data-tab="guide">Guide</a>
   </nav>
 </header>
 
 <main id="main" class="container main">
   <section class="intro" id="intro" aria-live="polite">
     <div class="intro__text">
-      <h1 id="tab-title">Bargains on the auction house</h1>
+      <h1 id="tab-title">Gold making for WoW Forever</h1>
       <p class="intro__lead" id="tab-lead">Loading the latest auction house snapshot.</p>
     </div>
     <dl class="tally" id="tally"></dl>
@@ -85,7 +87,7 @@
 
 <footer class="container footer">
   <p id="freshness">Waiting for data.</p>
-  <p>Prices come from Blizzard’s auction house API for WoW Forever, updated about once an hour. Not affiliated with Blizzard Entertainment.</p>
+  <p>Goldsmith: prices from Blizzard’s auction house API for WoW Forever, updated about once an hour. Not affiliated with Blizzard Entertainment.</p>
 </footer>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
