@@ -20,6 +20,9 @@ Blizzard's Game Data API and works out what to craft, what to farm, what to flip
   more at its lowest going rate on your ruleset (grey items at vendor price, gear at 60%), with skinning if
   you have it. Rarer drops are shown apart. Each mob has its level, zone and the busiest kill spot.
 - **Where it drops**: every item panel and the Farm tab list the mobs that actually drop it, nearest your level.
+- **Loot finder**: every item mobs drop, with the best mob to farm it (by gold an hour), searchable by item or mob
+  and filterable by level, zone, recorded kills and chance. Click any mob for its full drop table, gold per
+  kill and per hour (at your kills-an-hour setting), and the Skinning skill it needs.
 - **Sold a day** on every deal: each snapshot is compared with the last. An auction that disappears with
   2h or more left was bought (or cancelled), and a shrunk stack was partly bought. It's a floor, best used
   to compare items.

@@ -75,12 +75,18 @@ async function main() {
     log(`house ${h.id} ${h.name}: ${listingsByHouse.get(h.id).length} listings`);
   });
 
+  // ---- mob drops (Drop Tables, CC BY-SA 4.0); loaded first so every dropped item gets a name and icon ----
+  const [drops, zones] = await Promise.all([loadDrops(STORE, log), loadZones(STORE, log)]);
+  const mobs = drops ? mobTable(drops, zones) : [];
+  log(`mobs: ${mobs.length} with 10+ solo kills recorded`);
+
   // ---- recipes + item catalog ----
   const recipes = await loadRecipes(STORE, log);
   const catalog = new Catalog(STORE);
   const itemIds = new Set();
   for (const ls of listingsByHouse.values()) for (const L of ls) itemIds.add(L.i);
   for (const r of recipes) { itemIds.add(r.c); for (const [id] of r.r) itemIds.add(id); }
+  for (const m of mobs) { for (const [id] of m.items) itemIds.add(id); for (const [id] of m.skins) itemIds.add(id); }
   await catalog.ensure([...itemIds], log);
   log(`catalog has ${Object.keys(catalog.items).length} items`);
 
@@ -104,10 +110,6 @@ async function main() {
   const res = analyze({ houses, listingsByHouse, catalog, history, now: snapshotTime, rates });
   recordWeekdayPrices(history, { now: snapshotTime, houses: houseMap, itemGroups: res.itemGroups, histRef: res.histRef, marketOf });
 
-  // ---- mob drops (Drop Tables, CC BY-SA 4.0) ----
-  const [drops, zones] = await Promise.all([loadDrops(STORE, log), loadZones(STORE, log)]);
-  const mobs = drops ? mobTable(drops, zones) : [];
-  log(`mobs: ${mobs.length} with 10+ solo kills recorded`);
   const crafts = computeCrafts({ recipes, houses, itemGroups: res.itemGroups, catalog, spd: res.spd });
   const farm = computeFarm({ houses, itemGroups: res.itemGroups, catalog, spd: res.spd, histRef: res.histRef, recipes });
   log(`crafts ${crafts.length}, farmable ${farm.length}`);
@@ -244,8 +246,7 @@ async function main() {
 
   // Which mobs drop each stackable item (materials, cloth, meat...), for "where to farm it".
   if (mobs.length) {
-    const keep = new Set([...usedItems].filter(id => catalog.get(id)?.st));
-    const sources = itemSources(mobs, keep);
+    const sources = itemSources(mobs);
     writeJson(path.join(OUT, 'sources.json'), { credit: DROPS_CREDIT, items: sources });
     log(`sources: drop sources for ${Object.keys(sources).length} items`);
   }

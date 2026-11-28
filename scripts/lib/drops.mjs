@@ -98,28 +98,29 @@ export function mobTable(drops, zones) {
 // A drop seen fewer than 3 times counts at half value, so one lucky drop doesn't crown a mob.
 export function mobValues(mobs, price) {
   return mobs.map(m => {
-    const drops = m.items.map(([id, per, chance, seen]) => [id, +chance.toFixed(4), Math.round(per * price(id) * (seen >= 3 ? 1 : 0.5))]).filter(d => d[2] > 0).sort((a, b) => b[2] - a[2]);
-    const skins = m.skins.map(([id, per]) => [id, +per.toFixed(3), Math.round(per * price(id))]).filter(d => d[2] > 0).sort((a, b) => b[2] - a[2]);
+    const drops = m.items.map(([id, per, chance, seen]) => [id, +chance.toFixed(4), Math.round(per * price(id) * (seen >= 3 ? 1 : 0.5)), +per.toFixed(4)]).sort((a, b) => b[2] - a[2] || b[1] - a[1]);
+    const skins = m.skins.map(([id, per]) => [id, +per.toFixed(3), Math.round(per * price(id))]).sort((a, b) => b[2] - a[2] || b[1] - a[1]);
     // Steady value counts drops of 1% or more; rarer ones are a jackpot, shown apart and not ranked on.
     const steady = drops.filter(d => d[1] >= 0.01).reduce((a, d) => a + d[2], 0);
     const rare = drops.filter(d => d[1] < 0.01).reduce((a, d) => a + d[2], 0);
     return {
       n: m.npc, name: m.name, lo: m.lo, hi: m.hi, z: m.zone, x: m.x, y: m.y, k: m.kills,
       money: Math.round(m.money), ev: Math.round(m.money + steady), rare, skin: skins.reduce((a, d) => a + d[2], 0),
-      drops: drops.slice(0, 5), sk: skins.slice(0, 3),
+      drops, sk: skins,
     };
-  }).filter(m => m.ev > 0);
+  });
 }
 
-// Item -> the mobs most likely to drop (or be skinned for) it: [name, lo, hi, zone, x, y, chance, kills, skinned].
-export function itemSources(mobs, keep) {
+// Item -> the mobs most likely to drop it (or give it when skinned), as [npc, chance, units per kill, skinned].
+// For skinning, "chance" is units per skinned corpse.
+export function itemSources(mobs) {
   const by = new Map();
-  const add = (id, row) => { if (!keep.has(id)) return; if (!by.has(id)) by.set(id, []); by.get(id).push(row); };
+  const add = (id, row) => { if (!by.has(id)) by.set(id, []); by.get(id).push(row); };
   for (const m of mobs) {
-    for (const [id, , chance] of m.items) add(id, [m.name, m.lo, m.hi, m.zone, m.x, m.y, +chance.toFixed(4), m.kills, 0]);
-    for (const [id, per] of m.skins) add(id, [m.name, m.lo, m.hi, m.zone, m.x, m.y, +Math.min(1, per).toFixed(4), m.kills, 1]);
+    for (const [id, per, chance] of m.items) add(id, [m.npc, +chance.toFixed(4), +per.toFixed(4), 0]);
+    for (const [id, per] of m.skins) add(id, [m.npc, +per.toFixed(3), +per.toFixed(3), 1]);
   }
   const out = {};
-  for (const [id, rows] of by) out[id] = rows.sort((a, b) => b[6] - a[6]).slice(0, 8);
+  for (const [id, rows] of by) out[id] = rows.sort((a, b) => b[1] - a[1]).slice(0, 12);
   return out;
 }
