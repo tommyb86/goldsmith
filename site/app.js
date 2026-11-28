@@ -161,9 +161,9 @@ function farmWhere(id) {
   const top = all ? sourcesFor(all, id)[0] : null;
   if (top) { const t = `${sourceText(top)}: ${chanceText(top)}`; return `<span class="where-cell" title="${t}">${t}</span>`; }
   const w = whereOf(id);
-  return w ? `<span class="where-cell" title="${esc(w)}">${esc(w)}</span>` : wowheadLink(id, 'See Wowhead');
+  return w ? `<span class="where-cell" title="${esc(w)}">${esc(w)}</span>` : wowheadLink(id);
 }
-const wowheadLink = (id, text = 'Where it drops, on Wowhead') => `<a class="ext-link" href="${wowheadUrl(id)}" target="_blank" rel="noopener">${text}</a>`;
+const wowheadLink = (id, text = 'View on Wowhead') => `<a class="ext-link" href="${wowheadUrl(id)}" target="_blank" rel="noopener">${text}</a>`;
 function pctText(f) { const p = Math.round(f * 100); return `${p > 0 ? '+' : p < 0 ? '−' : ''}${Math.abs(p)}%`; }
 function matsCell(d) {
   return `<details class="mats"><summary>${d.mats.length} material${d.mats.length === 1 ? '' : 's'}</summary><ul>${d.mats.map(([id, q, u, src]) =>
