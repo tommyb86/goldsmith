@@ -1,0 +1,14 @@
+{
+  "name": "Goldsmith",
+  "short_name": "Goldsmith",
+  "description": "Gold making for WoW Forever, US: what to craft, what to farm, what to flip and when to sell.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#120d0b",
+  "theme_color": "#120d0b",
+  "icons": [
+    { "src": "apple-touch-icon.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}
