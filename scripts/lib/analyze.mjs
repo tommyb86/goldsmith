@@ -184,12 +184,14 @@ export function analyze({ houses, listingsByHouse, catalog, history, now, rates 
     }
   }
 
-  // 4) Arbitrage inside an area: buy on one house, sell on another (same area).
+  // 4) Arbitrage inside an area: buy on one house, sell on another (same area). One character can
+  //    only reach its own faction's house and Blackwater, so every route has Blackwater at one end.
   const areas = new Map();
   for (const h of houses) { if (!areas.has(h.area)) areas.set(h.area, []); areas.get(h.area).push(h); }
   for (const hs of areas.values()) {
     for (const src of hs) for (const dst of hs) {
       if (src === dst) continue;
+      if (src.faction !== 'blackwater' && dst.faction !== 'blackwater') continue;
       const gs = groups.get(src.id), gd = groups.get(dst.id);
       const cut = CUT[dst.faction] ?? 0.05;
       for (const [key, D] of gd) {

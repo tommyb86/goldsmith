@@ -352,7 +352,7 @@ const TABS = {
       say: d => `Buy ${qtyName(d)} ${where(d.from)} (about ${money(d.avg)} each) and list them ${where(d.to)} at ${money(d.sell)} each.`,
       num: d => ['Profit after cut', money(d.profit, 'money--big')],
     },
-    lead: 'The same item is cheaper on one house in your ruleset than another. Buy the cheap stock and relist where it sells for more, priced just under the cheapest listing there and after that house\'s cut. Moving goods between Alliance and Horde needs a friend or an alt on the other side, or a trip through Blackwater.',
+    lead: 'The same item is cheaper on one house in your ruleset than another. Buy the cheap stock and relist where it sells for more, priced just under the cheapest listing there and after that house\'s cut. One character can only use its own faction\'s house and Blackwater (Booty Bay, Gadgetzan, Everlook), so every route here runs between your side and Blackwater.',
     filters: ['q', 'minProfit', 'route', 'minSpd', 'quality', 'cls'],
     defaults: { minProfit: 5, route: 'all' },
     sort: { key: 'profit', dir: -1 },
@@ -731,14 +731,20 @@ function saveMe(form) {
 
 // Loot finder rows: for every dropped item, the best mob (by gold an hour) among those passing the filters.
 // ---------- Flip: the four kinds of flip in one list ----------
-const FLIP_NAME = { snipe: 'Under market', vendor: 'Under vendor', bid: 'Ending bid', arb: 'Between houses' };
+const FLIP_NAME = { snipe: 'Under market', vendor: 'Under vendor', bid: 'Ending bid', arb: 'Via Blackwater' };
 const FLIP_SRC = { snipe: 'snipe', vendor: 'vendor', bid: 'bids', arb: 'arb' };
 function flipRows(data) {
   const out = [];
   for (const d of groupRows((data.vendor || []).map(TABS.vendor.prep))) out.push({ type: 'vendor', src: d, i: d.i, v: d.v, h: d.h, q: d.q, cost: d.cost, unit: d.cost / d.q, sellEach: d.value / d.q, profit: d.profit, spd: null, t: d.t, conf: 3, disc: 1 - d.cost / d.value });
   for (const d of groupRows(data.snipe || [])) out.push({ type: 'snipe', src: d, i: d.i, v: d.v, h: d.h, q: d.q, cost: d.cost, unit: d.unit, sellEach: d.ref, profit: d.profit, spd: d.spd, t: d.t, conf: d.conf, disc: d.disc });
   for (const d of data.bids || []) out.push({ type: 'bid', src: d, i: d.i, v: d.v, h: d.h, q: d.q, cost: d.next, unit: d.next / d.q, sellEach: d.ref, profit: d.profit, spd: d.spd, t: d.t, conf: d.conf, disc: d.disc });
-  for (const d of (data.arb || []).map(TABS.arb.prep)) out.push({ type: 'arb', src: d, i: d.i, v: d.v, h: d.from, to: d.to, q: d.q, cost: d.cost, unit: d.avg, sellEach: d.sell, profit: d.profit, spd: d.spd, conf: d.conf, disc: d.disc });
+  // A character can only use its own faction's house and Blackwater, so a flip between houses
+  // needs Blackwater at one end, and the other end must be the character's side when it is set.
+  const side = myFaction();
+  const reachable = d => { const f = house(d.from).faction, t = house(d.to).faction;
+    if (f !== 'blackwater' && t !== 'blackwater') return false;
+    return !side || f === side || t === side; };
+  for (const d of (data.arb || []).filter(reachable).map(TABS.arb.prep)) out.push({ type: 'arb', src: d, i: d.i, v: d.v, h: d.from, to: d.to, q: d.q, cost: d.cost, unit: d.avg, sellEach: d.sell, profit: d.profit, spd: d.spd, conf: d.conf, disc: d.disc });
   return out;
 }
 
