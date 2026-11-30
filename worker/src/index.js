@@ -17,8 +17,8 @@ async function dispatch(env) {
       'X-GitHub-Api-Version': '2022-11-28',
       'User-Agent': 'goldsmith-tick',
     },
-    // force: '' lets the build skip when the snapshot hasn't changed.
-    body: JSON.stringify({ ref: 'main', inputs: { force: '' } }),
+    // force: 'no' lets the build skip when the snapshot hasn't changed.
+    body: JSON.stringify({ ref: 'main', inputs: { force: 'no' } }),
   });
   if (res.status !== 204) throw new Error(`GitHub said ${res.status}: ${await res.text()}`);
 }

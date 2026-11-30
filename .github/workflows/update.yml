@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       force:
-        description: Rebuild even if the snapshot has not changed (blank to skip unchanged)
+        description: Rebuild even if the snapshot has not changed (no to skip unchanged)
         type: string
         default: "1"
   push:
@@ -54,8 +54,8 @@ jobs:
           REGION: us
           RULESET: PvP
           # Pushes and manual runs rebuild the site even when the snapshot hasn't changed. The
-          # Cloudflare tick (worker/) dispatches with force blank, so it skips unchanged snapshots.
-          FORCE: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.force != '')) && '1' || '' }}
+          # Cloudflare tick (worker/) dispatches with force: no, so it skips unchanged snapshots.
+          FORCE: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.force != 'no')) && '1' || '' }}
         run: node scripts/build.mjs
 
       - name: Save catalog and history to the data branch
