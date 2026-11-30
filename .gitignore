@@ -3,3 +3,4 @@ node_modules/
 store/
 site/data/
 .hallmark/
+worker/.wrangler/

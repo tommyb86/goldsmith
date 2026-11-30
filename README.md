@@ -98,3 +98,16 @@ Zone names come from WoW Forever's own UiMap table via [wago.tools](https://wago
 - The vendor-sold reagent list (thread, vials, flux, dyes, spices) is kept by hand in
   `scripts/lib/recipes.mjs`, because the API gives every item a buy price but not whether a vendor sells it.
 - Profession skill requirements aren't in the recipe API, so the crafting tab can list recipes you can't make yet.
+
+## Timed updates (Cloudflare Worker)
+
+GitHub's own schedule barely fires on this repo, so `worker/` is a Cloudflare Worker that starts
+the update workflow every 10 minutes. Its runs skip when Blizzard's snapshot hasn't changed.
+
+1. On GitHub (as tommyb86): Settings, Developer settings, Fine-grained tokens. Repository access:
+   only `tommyb86/goldsmith`. Permissions: Actions, read and write. Nothing else.
+2. In `worker/`: `npx wrangler login`, then `npx wrangler deploy`, then
+   `npx wrangler secret put GITHUB_TOKEN` and paste the token.
+
+Check it under the Worker's logs in the Cloudflare dashboard, or in the repo's Actions tab
+(runs show as "workflow_dispatch").

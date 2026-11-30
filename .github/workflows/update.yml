@@ -7,6 +7,11 @@ on:
     # basis and drops the most at busy minutes (:00, :10...), so these sit on quiet ones.
     - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
+    inputs:
+      force:
+        description: Rebuild even if the snapshot has not changed (blank to skip unchanged)
+        type: string
+        default: "1"
   push:
     branches: [main]
 
@@ -48,8 +53,9 @@ jobs:
           BLIZZARD_TOKEN: ${{ secrets.BLIZZARD_TOKEN }}   # optional fallback; expires after ~24h
           REGION: us
           RULESET: PvP
-          # Pushes and manual runs rebuild the site even when the snapshot hasn't changed.
-          FORCE: ${{ github.event_name != 'schedule' && '1' || '' }}
+          # Pushes and manual runs rebuild the site even when the snapshot hasn't changed. The
+          # Cloudflare tick (worker/) dispatches with force blank, so it skips unchanged snapshots.
+          FORCE: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.force != '')) && '1' || '' }}
         run: node scripts/build.mjs
 
       - name: Save catalog and history to the data branch
